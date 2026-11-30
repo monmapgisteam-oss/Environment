@@ -1,0 +1,785 @@
+"use client";
+
+import * as React from "react";
+import { AlertTriangle, Check, ChevronDown, ClipboardList, Loader2, Minus, Pencil, Plus, Search, X } from "lucide-react";
+import { logEvent } from "@/lib/audit";
+import {
+  loadChecklists,
+  saveChecklists,
+  SEED,
+  type Checklist,
+  type ChecklistData,
+  type ChecklistItem as Item,
+  type ChecklistSection,
+  type ChecklistSource,
+  type Score,
+} from "@/lib/checklist-store";
+import { inspectionDate, inspectionText } from "@/lib/inspections";
+import type { Row } from "@/lib/portal-layers";
+import { cn, num } from "@/lib/utils";
+import styles from "./checklist.module.css";
+
+/*
+  ХЯНАЛТЫН ХУУДАС — баримт бичгийн хэлбэрээр (хэрэглэгч 2026-11-27).
+
+  Эх: Survey123 "Хяналт шалгалт" маягт (асуулт бүрийн талбар, оноо, хууль) + 01.1.4-ийн
+  Word маягт → `scripts/build-checklists.py` → `lib/checklists.json` (анхны хувилбар);
+  засварласан хувилбар порталд ({@link src/lib/checklist-store.ts}). 11 хуудас.
+
+  ХОЁР ХЭРЭГЛЭЭ, НЭГ БИЕ (`Sheet`):
+  · `ChecklistDocument` — "Хяналтын хуудас" цэс: хуудас сонгож харна, эрхтэй бол ЗАСНА
+    (хэрэглэгч: "edit daraad zasaj boldog" — зөвхөн бичвэр, оноо; эрх — админ ба
+    хяналтын хэлтэс, серверийн `itemControl`). Хадгалсан өөрчлөлт бүр логт.
+  · `ChecklistRecord` — "Хяналт шалгалт" самбарын бүртгэлээс ("survey … bugluguudwul doc
+    duudaj harj boldog"): тухайн бүртгэлийн хариултаар бөглөгдсөн хуудас, толгойд бүртгэлийн
+    утгууд (байгууллага, объект, огноо, survey-ийн тооцсон хувь, эрсдэл). "Авсан оноо"
+    нь survey-ийн дүрмээр — шаардлага хангаагүй бол батлагдсан оноо, хангасан бол 0,
+    оноогүй асуултад "Хангасан / Хангаагүй", хамаарахгүй бол тийм гэж.
+  ⚠ "Гүйцэтгэлийн шалгалт" багана survey-д байхгүй — хоосон.
+*/
+
+const scoreText = (s: Score) => (typeof s === "number" ? num(s) : s);
+const readScore = (v: string): Score => (/^\d+$/.test(v.trim()) ? Number(v.trim()) : v.trim());
+const pts = (s: Score) => (typeof s === "number" ? s : 0);
+const sumNo = (items: Item[]) => items.reduce((n, it) => n + pts(it.no_), 0);
+const allItems = (c: Checklist) => [...c.intro, ...c.sections.flatMap((s) => s.items)];
+
+/* ---------------------------------------------------------------- хариулт */
+
+type Answer = "met" | "unmet" | "na";
+
+/** Домэйны код эсвэл буулгасан нэр — аль нь ч ирж болно */
+function answerOf(value: unknown): Answer | null {
+  const v = inspectionText(value).toLocaleLowerCase("mn");
+  if (!v) return null;
+  if (/^(hamaarahgui|хамаарахгүй)$/.test(v)) return "na";
+  if (/^(ugui|hangaagui|хангаагүй|шаардлага хангаагүй)$/.test(v)) return "unmet";
+  if (/^(tiim|hangasan|хангасан|шаардлага хангасан)$/.test(v)) return "met";
+  return null;
+}
+
+type Filled = { row: Row; answers: Map<string, Answer> };
+
+function gotOf(it: Item, filled: Filled): { text: string; tone?: "unmet" | "muted" } | null {
+  const a = it.field ? filled.answers.get(it.field) : undefined;
+  if (!a) return null;
+  if (a === "na") return { text: "Хамаарахгүй", tone: "muted" };
+  if (it.kind === "check" || typeof it.no_ !== "number") return a === "met" ? { text: "Хангасан" } : { text: "Хангаагүй", tone: "unmet" };
+  return a === "met" ? { text: "0" } : { text: num(it.no_), tone: "unmet" };
+}
+
+/** Хэсэг / бүх хуудсын авсан оноо — хариулсан асуулт байхгүй бол `null` (хоосон нүд) */
+function gotSum(items: Item[], filled: Filled): number | null {
+  let any = false;
+  let n = 0;
+  for (const it of items) {
+    const a = it.field ? filled.answers.get(it.field) : undefined;
+    if (!a || a === "na" || it.kind === "check") continue;
+    any = true;
+    if (a === "unmet") n += pts(it.no_);
+  }
+  return any ? n : null;
+}
+
+/* Толгойн талбар → бүртгэлийн утга (Survey123 маягтын талбар) */
+const pct = (v: unknown) => (inspectionText(v) ? `${num(Number(v), 1)}%` : "");
+const HEADER: Record<string, (r: Row) => string> = {
+  "Хяналтын байгууллага": (r) => inspectionText(r.zr_hs_hh_baiguullaga) || inspectionText(r.buglugch_heltes),
+  "Удирдамжийн дугаар": (r) => inspectionText(r.zr_hs_udirdamj_dugaar) || inspectionText(r.zr_hs_udirdamj),
+  "Шалгуулагч этгээдийн нэр": (r) => inspectionText(r.zr_hs_etgeed_ner),
+  "Хяналт шалгалт эхэлсэн огноо": (r) => (inspectionText(r.zr_hs_ehelsen) ? inspectionDate(r.zr_hs_ehelsen) : ""),
+  "Объектын нэр": (r) => inspectionText(r.zr_hs_obyekt_ner),
+  "Хяналт шалгалт дууссан огноо": (r) => (inspectionText(r.zr_hs_duussan) ? inspectionDate(r.zr_hs_duussan) : ""),
+  "Регистрийн дугаар": (r) => inspectionText(r.zr_hs_register),
+  "Шаардлага хангасан асуултын тоо": (r) => inspectionText(r.zr_hs_hangasan_too),
+  "Шаардлага хангаагүй нийт оноо": (r) => inspectionText(r.zr_hs_hangaagui_onoo),
+  "Хууль сахин мөрдөлтийн хувь": (r) => pct(r.zr_hs_huuli_huvi),
+  "Эрсдэл үүсэх магадлалын хувь": (r) =>
+    [pct(r.zr_hs_ersdel_huvi), inspectionText(r.zr_hs_ersdel)].filter(Boolean).join(" · "),
+};
+
+/* ---------------------------------------------------------------- бие */
+
+function Mark({ text, q }: { text: string; q: string }) {
+  if (!q) return <>{text}</>;
+  const parts = text.split(new RegExp(`(${q.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")})`, "gi"));
+  return (
+    <>
+      {parts.map((p, i) =>
+        i % 2 ? (
+          <mark key={i} className={styles.highlight}>
+            {p}
+          </mark>
+        ) : (
+          p
+        ),
+      )}
+    </>
+  );
+}
+
+/** Хуулийн нүдийг босоогоор нэгтгэх мөрийн тоо (`lawCont`) — хайлтын үед нэгтгэхгүй */
+function spans(items: Item[], merge: boolean): number[] {
+  const out = items.map(() => 1);
+  if (!merge) return out;
+  for (let i = items.length - 1; i > 0; i--) {
+    if (items[i].lawCont) {
+      out[i - 1] += out[i];
+      out[i] = 0;
+    }
+  }
+  return out;
+}
+
+function TextEdit({ value, onChange, label, strong }: { value: string; onChange: (v: string) => void; label: string; strong?: boolean }) {
+  return (
+    <textarea
+      value={value}
+      onChange={(e) => onChange(e.target.value)}
+      aria-label={label}
+      rows={1}
+      className={cn(styles.input, strong && styles.inputStrong)}
+    />
+  );
+}
+
+function ScoreEdit({ value, onChange, label, warn }: { value: Score; onChange: (v: Score) => void; label: string; warn?: boolean }) {
+  return (
+    <input
+      value={String(value)}
+      onChange={(e) => onChange(readScore(e.target.value))}
+      aria-label={label}
+      inputMode="numeric"
+      className={cn("num", styles.input, styles.score, warn && styles.warn)}
+    />
+  );
+}
+
+type Patch = (it: Item) => Item;
+type Editor = {
+  item: (section: number | null, i: number, p: Patch) => void;
+  section: (si: number, p: Partial<ChecklistSection>) => void;
+  doc: (p: Partial<Checklist>) => void;
+};
+
+function Rows({ items, q, editor, filled, onPatch }: {
+  items: Item[];
+  q: string;
+  editor?: Editor;
+  filled?: Filled;
+  onPatch: (i: number, p: Patch) => void;
+}) {
+  const rs = spans(items, !q);
+  const edit = !!editor;
+  return (
+    <>
+      {items.map((it, i) => {
+        const got = filled ? gotOf(it, filled) : null;
+        return (
+          <tr key={`${it.no}-${i}`} className={cn(got?.tone === "unmet" && styles.unmetRow)}>
+            <td className={cn("num", styles.center)}>{it.no}</td>
+            {rs[i] > 0 && (
+              <td rowSpan={rs[i]} className={styles.law}>
+                {edit ? (
+                  <TextEdit value={it.law} label={`№ ${it.no} хууль`} onChange={(v) => onPatch(i, (x) => ({ ...x, law: v }))} />
+                ) : (
+                  <Mark text={it.law} q={q} />
+                )}
+              </td>
+            )}
+            <td className={styles.question}>
+              {edit ? (
+                <TextEdit value={it.question} label={`№ ${it.no} асуулт`} onChange={(v) => onPatch(i, (x) => ({ ...x, question: v }))} />
+              ) : (
+                <Mark text={it.question} q={q} />
+              )}
+            </td>
+            <td className={cn("num", styles.center)}>
+              {edit ? <ScoreEdit value={it.yes} label={`№ ${it.no} хангасан`} onChange={(v) => onPatch(i, (x) => ({ ...x, yes: v }))} /> : scoreText(it.yes)}
+            </td>
+            <td className={cn("num", styles.center)}>
+              {edit ? <ScoreEdit value={it.no_} label={`№ ${it.no} хангаагүй`} onChange={(v) => onPatch(i, (x) => ({ ...x, no_: v }))} /> : scoreText(it.no_)}
+            </td>
+            <td className={cn(filled ? styles.got : styles.blank, got?.tone && styles[got.tone], "num")}>{got?.text}</td>
+            <td className={styles.blank} />
+          </tr>
+        );
+      })}
+    </>
+  );
+}
+
+function Sheet({ doc, q, editor, filled }: { doc: Checklist; q: string; editor?: Editor; filled?: Filled }) {
+  const edit = !!editor;
+  const match = (it: Item) => !q || `${it.law} ${it.question}`.toLocaleLowerCase("mn").includes(q.toLocaleLowerCase("mn"));
+  const intro = doc.intro.filter(match);
+  const sections = doc.sections
+    .map((s, si) => ({ ...s, si, items: s.items.filter(match) }))
+    .filter((s) => !q || s.items.length);
+  const found = intro.length + sections.reduce((n, s) => n + s.items.length, 0);
+  const sectionSum = doc.sections.reduce((n, s) => n + pts(s.no_), 0);
+  const total = filled ? gotSum(allItems(doc), filled) : null;
+
+  return (
+    <article className={cn(styles.sheet, edit && styles.editing)}>
+      {doc.order.length > 0 && (
+        <div className={styles.order}>
+          {doc.order.map((l) => (
+            <p key={l}>{l}</p>
+          ))}
+        </div>
+      )}
+
+      <header className={styles.head}>
+        {edit ? (
+          <TextEdit value={doc.title} label="Гарчиг" strong onChange={(v) => editor.doc({ title: v })} />
+        ) : (
+          <h2>
+            {/^\d/.test(doc.code) && `№ ${doc.code} `}
+            {doc.title}
+          </h2>
+        )}
+        <p className={styles.subtitle}>{doc.subtitle}</p>
+      </header>
+
+      <dl className={styles.fields}>
+        {[...doc.fields, ...doc.rates].map((f) => {
+          const value = filled ? HEADER[f]?.(filled.row) : "";
+          return (
+            <div key={f} className={styles.field}>
+              <dt>{f}:</dt>
+              {value ? <dd className={styles.value}>{value}</dd> : <dd aria-hidden />}
+            </div>
+          );
+        })}
+      </dl>
+
+      <h3 className={styles.part}>Хяналт шалгалтын асуултууд, үнэлгээ</h3>
+
+      {q && !found ? (
+        <p className={styles.empty}>Тохирох асуулт байхгүй</p>
+      ) : (
+        <div className={styles.tableWrap}>
+          <table className={styles.table}>
+            <colgroup>
+              <col style={{ width: 40 }} />
+              <col style={{ width: "31%" }} />
+              <col />
+              <col style={{ width: 88 }} />
+              <col style={{ width: 88 }} />
+              <col style={{ width: filled ? 96 : 66 }} />
+              <col style={{ width: 104 }} />
+            </colgroup>
+            <thead>
+              <tr>
+                <th rowSpan={2}>№</th>
+                <th rowSpan={2}>Хууль тогтоомж, дүрэм, журам, стандартын нэр, зүйл, заалт</th>
+                <th rowSpan={2}>Асуулт</th>
+                <th colSpan={2}>Батлагдсан оноо</th>
+                <th rowSpan={2}>Авсан оноо</th>
+                <th rowSpan={2}>Гүйцэтгэлийн шалгалт</th>
+              </tr>
+              <tr>
+                <th>Шаардлага хангасан</th>
+                <th>Шаардлага хангаагүй</th>
+              </tr>
+              <tr className={styles.colNo}>
+                <th />
+                {[1, 2, 3, 4, 5, 6].map((n) => (
+                  <th key={n} className="num">
+                    {n}
+                  </th>
+                ))}
+              </tr>
+            </thead>
+            <tbody>
+              <Rows items={intro} q={q} editor={editor} filled={filled} onPatch={(i, p) => editor?.item(null, i, p)} />
+              {sections.map((s) => {
+                const got = filled ? gotSum(s.items, filled) : null;
+                return (
+                  <React.Fragment key={s.si}>
+                    <tr className={styles.section}>
+                      <td colSpan={3}>
+                        {edit ? (
+                          <span className="flex items-center gap-1.5">
+                            {s.no && <span className="shrink-0">{s.no}.</span>}
+                            <TextEdit value={s.title} label={`${s.no || s.si + 1} хэсгийн нэр`} strong onChange={(v) => editor.section(s.si, { title: v })} />
+                          </span>
+                        ) : (
+                          <>
+                            {s.no && `${s.no}. `}
+                            {s.title}
+                          </>
+                        )}
+                      </td>
+                      <td className={cn("num", styles.center)}>
+                        {edit ? <ScoreEdit value={s.yes} label={`${s.title} хангасан`} onChange={(v) => editor.section(s.si, { yes: v })} /> : scoreText(s.yes)}
+                      </td>
+                      <td className={cn("num", styles.center)}>
+                        {edit ? (
+                          <ScoreEdit
+                            value={s.no_}
+                            label={`${s.title} хангаагүй`}
+                            warn={typeof s.no_ === "number" && s.no_ !== sumNo(s.items)}
+                            onChange={(v) => editor.section(s.si, { no_: v })}
+                          />
+                        ) : (
+                          scoreText(s.no_)
+                        )}
+                      </td>
+                      <td className={cn("num", styles.center, got && styles.unmet)}>{got != null ? num(got) : ""}</td>
+                      <td />
+                    </tr>
+                    <Rows items={s.items} q={q} editor={editor} filled={filled} onPatch={(i, p) => editor?.item(s.si, i, p)} />
+                  </React.Fragment>
+                );
+              })}
+              {doc.total && !q && (
+                <tr className={styles.total}>
+                  <td colSpan={3}>Нийт оноо</td>
+                  <td className={cn("num", styles.center)}>
+                    {edit ? (
+                      <ScoreEdit value={doc.total.yes} label="Нийт оноо хангасан" onChange={(v) => editor.doc({ total: { ...doc.total!, yes: v } })} />
+                    ) : (
+                      scoreText(doc.total.yes)
+                    )}
+                  </td>
+                  <td className={cn("num", styles.center)}>
+                    {edit ? (
+                      <ScoreEdit
+                        value={doc.total.no}
+                        label="Нийт оноо хангаагүй"
+                        warn={typeof doc.total.no === "number" && doc.total.no !== sectionSum + sumNo(doc.intro)}
+                        onChange={(v) => editor.doc({ total: { ...doc.total!, no: v } })}
+                      />
+                    ) : (
+                      scoreText(doc.total.no)
+                    )}
+                  </td>
+                  <td className={cn("num", styles.center, total && styles.unmet)}>{total != null ? num(total) : ""}</td>
+                  <td />
+                </tr>
+              )}
+            </tbody>
+            {!q && doc.measures.length > 0 && (
+              <tfoot>
+                {doc.measures.map((m) => (
+                  <tr key={m.label}>
+                    <td colSpan={4} className={styles.measure}>
+                      {m.label}:
+                    </td>
+                    <td colSpan={3} className={styles.measure}>
+                      {m.result}:
+                    </td>
+                  </tr>
+                ))}
+              </tfoot>
+            )}
+          </table>
+        </div>
+      )}
+
+      {!q && doc.signers.length > 0 && (
+        <section className={styles.sign}>
+          <h3 className={styles.part}>Баталгаажуулалт</h3>
+          <div className={styles.signers} style={{ "--n": doc.signers.length } as React.CSSProperties}>
+            {doc.signers.map((s, i) => (
+              <div key={i} className={styles.signer}>
+                <p className={styles.signTitle}>{s.title}</p>
+                {s.lines.map((l) => (
+                  <p key={l} className={styles.signLine}>
+                    {l}
+                  </p>
+                ))}
+              </div>
+            ))}
+          </div>
+        </section>
+      )}
+
+      {!q && doc.note && <p className={styles.note}>{doc.note}</p>}
+    </article>
+  );
+}
+
+/** Хадгалахын өмнөх ялгаа — логт хуучин → шинэ (`detail` ≤ 4000 тэмдэгт тул эхний 40) */
+function diffOf(a: Checklist, b: Checklist) {
+  const out: { at: string; from: string; to: string }[] = [];
+  const put = (at: string, x: unknown, y: unknown) => {
+    if (String(x) !== String(y)) out.push({ at, from: String(x), to: String(y) });
+  };
+  put("Гарчиг", a.title, b.title);
+  const items = (pre: string, xs: Item[], ys: Item[]) =>
+    xs.forEach((x, i) => {
+      const y = ys[i];
+      if (!y) return;
+      const at = `${pre}№ ${x.no || i + 1}`;
+      put(`${at} хууль`, x.law, y.law);
+      put(`${at} асуулт`, x.question, y.question);
+      put(`${at} хангасан`, x.yes, y.yes);
+      put(`${at} хангаагүй`, x.no_, y.no_);
+    });
+  items("", a.intro, b.intro);
+  a.sections.forEach((s, i) => {
+    const t = b.sections[i];
+    if (!t) return;
+    const at = s.no || s.title.slice(0, 30);
+    put(`${at} хэсгийн нэр`, s.title, t.title);
+    put(`${at} хэсэг хангасан`, s.yes, t.yes);
+    put(`${at} хэсэг хангаагүй`, s.no_, t.no_);
+    items(`${at} · `, s.items, t.items);
+  });
+  if (a.total && b.total) {
+    put("Нийт оноо хангасан", a.total.yes, b.total.yes);
+    put("Нийт оноо хангаагүй", a.total.no, b.total.no);
+  }
+  return out;
+}
+
+function useChecklists() {
+  const [source, setSource] = React.useState<ChecklistSource>({ data: SEED, remote: false, canEdit: false, owner: null });
+  const [error, setError] = React.useState<string | null>(null);
+  React.useEffect(() => {
+    let alive = true;
+    loadChecklists().then(
+      (s) => {
+        if (alive) {
+          setSource(s);
+          setError(null);
+        }
+      },
+      (e: unknown) => {
+        if (alive) setError(e instanceof Error ? e.message : "Хяналтын хуудас уншигдсангүй");
+      },
+    );
+    return () => {
+      alive = false;
+    };
+  }, []);
+  return { source, setSource, error };
+}
+
+/* ---------------------------------------------------------------- томруулах, жижигрүүлэх */
+
+const ZOOM_MIN = 0.5;
+const ZOOM_MAX = 2;
+const ZOOM_STEP = 0.1;
+
+/** Хуудасны томруулалт — CSS `zoom` (layout хамт томордог тул гүйлгүүр зөв) */
+function useZoom() {
+  const [zoom, setZoom] = React.useState(1);
+  const by = (d: number) => setZoom((z) => Math.round(Math.min(ZOOM_MAX, Math.max(ZOOM_MIN, z + d)) * 10) / 10);
+  return { zoom, by, reset: () => setZoom(1) };
+}
+
+function ZoomControl({ zoom, by, reset }: ReturnType<typeof useZoom>) {
+  return (
+    <div className={styles.zoom}>
+      <button type="button" onClick={() => by(-ZOOM_STEP)} disabled={zoom <= ZOOM_MIN} aria-label="Жижигрүүлэх" title="Жижигрүүлэх">
+        <Minus size={13} aria-hidden />
+      </button>
+      <button type="button" onClick={reset} className="num" title="Анхны хэмжээ" aria-label="Анхны хэмжээ">
+        {Math.round(zoom * 100)}%
+      </button>
+      <button type="button" onClick={() => by(ZOOM_STEP)} disabled={zoom >= ZOOM_MAX} aria-label="Томруулах" title="Томруулах">
+        <Plus size={13} aria-hidden />
+      </button>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- хуудас сонгох */
+
+/** Эх маягтын зарим гарчиг бүхэлдээ ТОМ ҮСГЭЭР — жагсаалтад нэг хэвээр (эхний үсэг том) */
+const titleCase = (t: string) => (t === t.toUpperCase() ? t.charAt(0) + t.slice(1).toLowerCase() : t);
+/** Дугаар (`01.1.4`, `6.1`) — дугааргүй хуудсанд хоосон */
+const codeNo = (c: Checklist) => c.code.match(/^\d[\d.]*/)?.[0] ?? "";
+
+function ChecklistPicker({ lists, value, onPick, disabled }: { lists: Checklist[]; value: string; onPick: (key: string) => void; disabled?: boolean }) {
+  const [open, setOpen] = React.useState(false);
+  const box = React.useRef<HTMLDivElement>(null);
+  const current = lists.find((c) => c.key === value) ?? lists[0];
+
+  React.useEffect(() => {
+    if (!open) return;
+    const away = (e: PointerEvent) => !box.current?.contains(e.target as Node) && setOpen(false);
+    const key = (e: KeyboardEvent) => e.key === "Escape" && setOpen(false);
+    document.addEventListener("pointerdown", away);
+    window.addEventListener("keydown", key);
+    return () => {
+      document.removeEventListener("pointerdown", away);
+      window.removeEventListener("keydown", key);
+    };
+  }, [open]);
+
+  return (
+    <div ref={box} className={styles.picker}>
+      <button
+        type="button"
+        disabled={disabled}
+        onClick={() => setOpen((o) => !o)}
+        aria-haspopup="listbox"
+        aria-expanded={open}
+        aria-label="Хяналтын хуудас сонгох"
+        className={cn(styles.pickerButton, open && styles.pickerOpen)}
+      >
+        {codeNo(current) && <span className={cn("num", styles.pickerCode)}>{codeNo(current)}</span>}
+        <span className="min-w-0 flex-1 truncate">{titleCase(current.title)}</span>
+        <ChevronDown size={13} className={cn("shrink-0 text-ink-3 transition-transform", open && "rotate-180")} aria-hidden />
+      </button>
+      {open && (
+        <ul role="listbox" aria-label="Хяналтын хуудас" className={styles.pickerList}>
+          {lists.map((c) => {
+            const on = c.key === current.key;
+            return (
+              <li key={c.key} role="option" aria-selected={on}>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onPick(c.key);
+                    setOpen(false);
+                  }}
+                  className={cn(styles.pickerRow, on && styles.pickerRowOn)}
+                >
+                  <span className={cn("num", styles.pickerNo)}>{codeNo(c) || "—"}</span>
+                  <span className="min-w-0 flex-1">
+                    <span className={styles.pickerTitle}>{titleCase(c.title)}</span>
+                    <span className={styles.pickerMeta}>
+                      {num(allItems(c).length)} асуулт{c.total ? ` · ${scoreText(c.total.no)} оноо` : ""}
+                    </span>
+                  </span>
+                  {on && <Check size={13} className="mt-0.5 shrink-0 text-(--tone)" aria-hidden />}
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      )}
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- "Хяналтын хуудас" цэс */
+
+export function ChecklistDocument() {
+  const { source, setSource, error: loadError } = useChecklists();
+  const lists = source.data.checklists;
+  const [key, setKey] = React.useState(lists[0]?.key ?? "");
+  const [query, setQuery] = React.useState("");
+  const [draft, setDraft] = React.useState<Checklist | null>(null);
+  const [saving, setSaving] = React.useState(false);
+  const [saveError, setSaveError] = React.useState<string | null>(null);
+  const zoom = useZoom();
+
+  const saved = lists.find((c) => c.key === key) ?? lists[0];
+  const edit = draft !== null;
+  const doc = draft ?? saved;
+
+  if (!doc) {
+    return (
+      <div className="hatch flex h-full items-center justify-center rounded-xs border border-dashed border-line-2">
+        <p className="px-6 text-center text-[12.5px] leading-snug text-ink-3">Мэдээлэл хүлээгдэж байна</p>
+      </div>
+    );
+  }
+
+  const changes = draft && saved ? diffOf(saved, draft) : [];
+  const count = allItems(doc).length;
+
+  const editor: Editor = {
+    item: (si, i, p) =>
+      setDraft((d) =>
+        !d
+          ? d
+          : si == null
+            ? { ...d, intro: d.intro.map((x, j) => (j === i ? p(x) : x)) }
+            : { ...d, sections: d.sections.map((s, k) => (k === si ? { ...s, items: s.items.map((x, j) => (j === i ? p(x) : x)) } : s)) },
+      ),
+    section: (si, p) => setDraft((d) => (d ? { ...d, sections: d.sections.map((s, k) => (k === si ? { ...s, ...p } : s)) } : d)),
+    doc: (p) => setDraft((d) => (d ? { ...d, ...p } : d)),
+  };
+
+  const start = () => {
+    setQuery("");
+    setSaveError(null);
+    setDraft(structuredClone(saved));
+  };
+  const cancel = () => {
+    setDraft(null);
+    setSaveError(null);
+  };
+  const save = async () => {
+    if (!draft || !saved || !source.owner) return;
+    if (!changes.length) return cancel();
+    setSaving(true);
+    setSaveError(null);
+    const next: ChecklistData = { ...source.data, checklists: lists.map((c) => (c.key === draft.key ? draft : c)) };
+    try {
+      const stored = await saveChecklists(source.owner, next);
+      logEvent({
+        kind: "edit",
+        scope: "hyanalt",
+        tab: "questions",
+        layer: `checklist:${draft.code}`,
+        action: "update",
+        detail: { changes: changes.slice(0, 40), total: changes.length },
+      });
+      setSource({ ...source, data: stored });
+      setDraft(null);
+    } catch (e) {
+      setSaveError(e instanceof Error ? e.message : "Хадгалагдсангүй");
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <div className={styles.root}>
+      <div className={styles.toolbar}>
+        <span className={styles.toolIcon}>
+          <ClipboardList size={15} aria-hidden />
+        </span>
+        <div className="min-w-0 flex-1">
+          <span className="eyebrow block">Хяналтын хуудас</span>
+          {lists.length > 1 ? (
+            <ChecklistPicker lists={lists} value={doc.key} onPick={setKey} disabled={edit} />
+          ) : (
+            <span className="mt-0.5 block truncate text-[12px] text-ink-2">№ {doc.code}</span>
+          )}
+        </div>
+        <div className={styles.stats}>
+          <span>
+            <b className="num">{num(doc.sections.length)}</b> хэсэг
+          </span>
+          <span>
+            <b className="num">{num(count)}</b> асуулт
+          </span>
+          {doc.total && (
+            <span>
+              <b className="num">{scoreText(doc.total.no)}</b> нийт оноо
+            </span>
+          )}
+        </div>
+        <ZoomControl {...zoom} />
+        {edit ? (
+          <div className="flex items-center gap-2">
+            <span className="text-[11px] text-ink-3">{changes.length ? `${num(changes.length)} өөрчлөлт` : "Өөрчлөлт байхгүй"}</span>
+            <button type="button" onClick={cancel} disabled={saving} className={styles.button}>
+              <X size={13} aria-hidden />
+              Цуцлах
+            </button>
+            <button type="button" onClick={save} disabled={saving || !changes.length} className={cn(styles.button, styles.primary)}>
+              {saving ? <Loader2 size={13} className="animate-spin" aria-hidden /> : <Check size={13} aria-hidden />}
+              Хадгалах
+            </button>
+          </div>
+        ) : (
+          <>
+            <label className={styles.search}>
+              <Search size={13} className="shrink-0 text-ink-3" aria-hidden />
+              <input value={query} onChange={(e) => setQuery(e.target.value)} placeholder="Асуулт, хууль хайх…" aria-label="Асуулт, хууль хайх" />
+              {query && (
+                <button type="button" onClick={() => setQuery("")} aria-label="Цэвэрлэх" className={styles.clear}>
+                  <X size={12} />
+                </button>
+              )}
+            </label>
+            {source.canEdit && (
+              <button type="button" onClick={start} className={styles.button}>
+                <Pencil size={13} aria-hidden />
+                Засах
+              </button>
+            )}
+          </>
+        )}
+      </div>
+
+      {(saveError || loadError) && (
+        <p className={styles.error}>
+          <AlertTriangle size={13} className="shrink-0" aria-hidden />
+          {saveError ?? loadError}
+        </p>
+      )}
+
+      <div className={styles.body}>
+        <div style={{ zoom: zoom.zoom }}>
+          <Sheet doc={doc} q={edit ? "" : query.trim()} editor={edit ? editor : undefined} />
+        </div>
+      </div>
+    </div>
+  );
+}
+
+/* ---------------------------------------------------------------- бүртгэлийн бөглөсөн хуудас */
+
+export function ChecklistRecord({ row, checklist, title, onClose }: { row: Row; checklist: string; title: string; onClose: () => void }) {
+  const { source, error } = useChecklists();
+  const zoom = useZoom();
+  const doc = source.data.checklists.find((c) => c.key === checklist);
+  const filled = React.useMemo<Filled>(() => {
+    const answers = new Map<string, Answer>();
+    for (const it of doc ? allItems(doc) : []) {
+      const a = it.field ? answerOf(row[it.field]) : null;
+      if (it.field && a) answers.set(it.field, a);
+    }
+    return { row, answers };
+  }, [doc, row]);
+
+  React.useEffect(() => {
+    const key = (e: KeyboardEvent) => e.key === "Escape" && onClose();
+    window.addEventListener("keydown", key);
+    return () => window.removeEventListener("keydown", key);
+  }, [onClose]);
+
+  const answered = filled.answers.size;
+  const count = doc ? allItems(doc).length : 0;
+  const unmet = [...filled.answers.values()].filter((a) => a === "unmet").length;
+
+  return (
+    <div className={styles.overlay} role="dialog" aria-modal="true" aria-label="Хяналтын хуудас">
+      <div className={styles.root}>
+        <div className={styles.toolbar}>
+          <span className={styles.toolIcon}>
+            <ClipboardList size={15} aria-hidden />
+          </span>
+          <div className="min-w-0 flex-1">
+            <span className="eyebrow block">Хяналтын хуудас{doc && ` · ${/^\d/.test(doc.code) ? `№ ${doc.code}` : doc.code}`}</span>
+            <span className="mt-0.5 block truncate text-[12.5px] text-ink" title={title}>
+              {title}
+            </span>
+          </div>
+          {doc && (
+            <div className={styles.stats}>
+              <span>
+                <b className="num">{num(answered)}</b>/{num(count)} хариулсан
+              </span>
+              <span>
+                <b className={cn("num", unmet > 0 && styles.unmet)}>{num(unmet)}</b> шаардлага хангаагүй
+              </span>
+            </div>
+          )}
+          {doc && <ZoomControl {...zoom} />}
+          <button type="button" onClick={onClose} className={styles.button}>
+            <X size={13} aria-hidden />
+            Хаах
+          </button>
+        </div>
+        {error && (
+          <p className={styles.error}>
+            <AlertTriangle size={13} className="shrink-0" aria-hidden />
+            {error}
+          </p>
+        )}
+        <div className={styles.body}>
+          {doc ? (
+            <div style={{ zoom: zoom.zoom }}>
+              <Sheet doc={doc} q="" filled={filled} />
+            </div>
+          ) : (
+            <p className={styles.empty}>Энэ хяналтын хуудасны асуулт бүртгэгдээгүй байна</p>
+          )}
+        </div>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,582 @@
+/* Хяналтын хуудас — баримт бичгийн хэлбэр (checklist.tsx) */
+
+.root {
+  display: flex;
+  height: 100%;
+  min-height: 0;
+  flex-direction: column;
+  overflow: hidden;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--paper-2);
+}
+
+.toolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px 14px;
+  padding: 9px 12px;
+  border-bottom: 1px solid var(--line);
+}
+
+.toolIcon {
+  display: inline-flex;
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  color: var(--tone);
+}
+
+.pick {
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.pickOn {
+  border-color: color-mix(in oklab, var(--tone) 45%, transparent);
+  background: color-mix(in oklab, var(--tone) 10%, transparent);
+  color: var(--tone);
+}
+
+.stats {
+  display: flex;
+  gap: 14px;
+  color: var(--ink-3);
+  font-size: 11px;
+  white-space: nowrap;
+}
+
+.stats b {
+  margin-right: 3px;
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 600;
+}
+
+.search {
+  display: flex;
+  width: 240px;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--paper);
+}
+
+.search input {
+  min-width: 0;
+  flex: 1;
+  border: 0;
+  background: transparent;
+  color: var(--ink);
+  font-size: 12px;
+  outline: none;
+}
+
+.clear {
+  display: inline-flex;
+  color: var(--ink-3);
+}
+
+.body {
+  min-height: 0;
+  flex: 1;
+  overflow: auto;
+  overscroll-behavior: contain;
+  padding: 20px;
+  background: var(--paper-3);
+  scrollbar-color: var(--line-2) transparent;
+  scrollbar-width: thin;
+}
+
+.sheet {
+  max-width: 1040px;
+  margin: 0 auto;
+  padding: 28px 36px 40px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--paper-2);
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+}
+
+.order {
+  margin-left: auto;
+  max-width: 320px;
+  color: var(--ink-3);
+  font-size: 11px;
+  line-height: 1.7;
+  text-align: right;
+}
+
+.head {
+  margin: 22px auto 22px;
+  text-align: center;
+}
+
+.head h2 {
+  margin: 0 auto;
+  max-width: 720px;
+  color: var(--ink);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1.6;
+  text-transform: uppercase;
+  text-wrap: balance;
+}
+
+.subtitle {
+  margin-top: 6px;
+  color: var(--ink);
+  font-size: 14px;
+  font-weight: 600;
+  letter-spacing: 0.06em;
+}
+
+.fields {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px 32px;
+  margin-bottom: 26px;
+  padding-bottom: 22px;
+  border-bottom: 1px solid var(--line-2);
+}
+
+.field {
+  display: flex;
+  align-items: flex-end;
+  gap: 8px;
+  font-size: 12px;
+}
+
+.field dt {
+  flex-shrink: 0;
+  color: var(--ink-2);
+}
+
+.field dd {
+  min-width: 40px;
+  flex: 1;
+  height: 1.2em;
+  border-bottom: 1px dotted var(--line-2);
+}
+
+.part {
+  margin: 0 0 12px;
+  color: var(--ink);
+  font-size: 12.5px;
+  font-weight: 600;
+  letter-spacing: 0.04em;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.tableWrap {
+  overflow-x: auto;
+}
+
+.table {
+  width: 100%;
+  min-width: 760px;
+  border-collapse: collapse;
+  table-layout: fixed;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.table th,
+.table td {
+  padding: 6px 8px;
+  border: 1px solid var(--line-2);
+  vertical-align: top;
+}
+
+.table thead th {
+  background: var(--paper-3);
+  color: var(--ink);
+  font-size: 11px;
+  font-weight: 600;
+  line-height: 1.35;
+  text-align: center;
+  vertical-align: middle;
+  overflow-wrap: normal;
+  hyphens: manual;
+}
+
+.table thead .colNo th {
+  padding: 2px 6px;
+  color: var(--ink-3);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.law {
+  color: var(--ink-3);
+  font-size: 11px;
+}
+
+.question {
+  color: var(--ink);
+}
+
+.center {
+  text-align: center;
+  white-space: nowrap;
+}
+
+.blank {
+  background: color-mix(in oklab, var(--paper) 35%, transparent);
+}
+
+.section td {
+  background: color-mix(in oklab, var(--tone) 8%, var(--paper-3));
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.total td {
+  background: var(--paper-3);
+  color: var(--ink);
+  font-weight: 600;
+  text-transform: uppercase;
+}
+
+.measure {
+  height: 44px;
+  color: var(--ink-2);
+}
+
+.sign {
+  margin-top: 28px;
+}
+
+.signers {
+  display: grid;
+  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
+  gap: 0;
+  border: 1px solid var(--line-2);
+}
+
+.signer + .signer {
+  border-left: 1px solid var(--line-2);
+}
+
+.signer {
+  padding: 10px 12px 12px;
+  font-size: 11.5px;
+}
+
+.signTitle {
+  min-height: 3em;
+  color: var(--ink);
+  font-weight: 500;
+  line-height: 1.45;
+}
+
+.signLine {
+  margin-top: 26px;
+  padding-top: 4px;
+  border-top: 1px dotted var(--line-2);
+  color: var(--ink-3);
+  font-size: 10.5px;
+  text-align: center;
+}
+
+.note {
+  margin-top: 20px;
+  color: var(--ink-2);
+  font-size: 12px;
+}
+
+.highlight {
+  padding: 1px 0;
+  border-radius: 2px;
+  background: color-mix(in oklab, var(--tone) 24%, transparent);
+  color: var(--ink);
+}
+
+.empty {
+  padding: 40px 0;
+  color: var(--ink-3);
+  font-size: 12px;
+  text-align: center;
+}
+
+@media (max-width: 720px) {
+  .body { padding: 10px; }
+  .sheet { padding: 18px 14px 26px; }
+  .fields { grid-template-columns: 1fr; }
+  .search { width: 100%; }
+  .signers { grid-template-columns: 1fr; }
+  .signer + .signer { border-left: 0; border-top: 1px solid var(--line-2); }
+}
+
+/* ---------- Томруулалт ---------- */
+
+.zoom {
+  display: inline-flex;
+  flex-shrink: 0;
+  align-items: stretch;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+}
+
+.zoom button {
+  display: inline-flex;
+  min-width: 26px;
+  height: 26px;
+  align-items: center;
+  justify-content: center;
+  padding: 0 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+}
+
+.zoom button + button {
+  border-left: 1px solid var(--line-2);
+}
+
+.zoom button:hover:not(:disabled) {
+  background: var(--paper-hi);
+  color: var(--ink);
+}
+
+.zoom button:disabled {
+  opacity: 0.4;
+}
+
+/* ---------- Засварын горим ---------- */
+
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  color: var(--ink-2);
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.button:hover:not(:disabled) {
+  background: var(--paper-hi);
+  color: var(--ink);
+}
+
+.button:disabled {
+  opacity: 0.5;
+}
+
+.primary {
+  border-color: color-mix(in oklab, var(--tone) 55%, transparent);
+  background: color-mix(in oklab, var(--tone) 14%, transparent);
+  color: var(--tone);
+}
+
+.error {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 12px;
+  border-bottom: 1px solid var(--line);
+  color: var(--clay);
+  font-size: 12px;
+}
+
+.editing {
+  border-color: color-mix(in oklab, var(--tone) 40%, var(--line));
+}
+
+.input {
+  display: block;
+  width: 100%;
+  min-height: 1.6em;
+  padding: 3px 5px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  font: inherit;
+  line-height: 1.45;
+  resize: vertical;
+  field-sizing: content;
+}
+
+.input:focus {
+  border-color: var(--tone);
+  outline: none;
+}
+
+.inputStrong {
+  font-weight: 600;
+}
+
+.head .input {
+  max-width: 720px;
+  margin: 0 auto;
+  font-size: 14px;
+  text-align: center;
+  text-transform: uppercase;
+}
+
+.score {
+  width: 56px;
+  margin: 0 auto;
+  text-align: center;
+  resize: none;
+}
+
+.warn {
+  border-color: var(--ochre);
+  box-shadow: 0 0 0 1px var(--ochre);
+}
+
+/* ---------- Хуудас сонгох, бөглөсөн хуудас ---------- */
+
+.picker {
+  position: relative;
+  max-width: 560px;
+  margin-top: 3px;
+}
+
+.pickerButton {
+  display: flex;
+  width: 100%;
+  align-items: center;
+  gap: 7px;
+  padding: 3px 7px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 11.5px;
+  text-align: left;
+}
+
+.pickerButton:hover:not(:disabled),
+.pickerOpen {
+  border-color: color-mix(in oklab, var(--tone) 45%, var(--line-2));
+}
+
+.pickerButton:disabled {
+  opacity: 0.6;
+}
+
+.pickerCode {
+  flex-shrink: 0;
+  color: var(--tone);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.pickerList {
+  position: absolute;
+  z-index: 30;
+  top: calc(100% + 4px);
+  left: 0;
+  width: min(560px, calc(100vw - 32px));
+  max-height: min(420px, 60vh);
+  overflow-y: auto;
+  padding: 3px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  background: var(--paper-2);
+  box-shadow: var(--shadow);
+  scrollbar-width: thin;
+}
+
+.pickerRow {
+  display: flex;
+  width: 100%;
+  align-items: flex-start;
+  gap: 8px;
+  padding: 5px 7px;
+  border-radius: 2px;
+  text-align: left;
+}
+
+.pickerRow:hover {
+  background: var(--paper-hi);
+}
+
+.pickerRowOn {
+  background: color-mix(in oklab, var(--tone) 10%, transparent);
+}
+
+.pickerNo {
+  width: 42px;
+  flex-shrink: 0;
+  padding-top: 1px;
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+
+.pickerRowOn .pickerNo {
+  color: var(--tone);
+}
+
+.pickerTitle {
+  display: block;
+  color: var(--ink);
+  font-size: 11.5px;
+  line-height: 1.4;
+}
+
+.pickerMeta {
+  display: block;
+  margin-top: 1px;
+  color: var(--ink-3);
+  font-size: 10px;
+}
+
+/* Бүртгэлээс нээгдэх хуудас — самбарын дээгүүр бүтэн хүрээгээр */
+.overlay {
+  position: absolute;
+  z-index: 40;
+  inset: 0;
+  display: flex;
+  padding: 0;
+  background: var(--paper);
+}
+
+.overlay > .root {
+  flex: 1;
+}
+
+.field .value {
+  height: auto;
+  border-bottom: 1px solid var(--line-2);
+  color: var(--ink);
+  font-weight: 500;
+}
+
+.got {
+  color: var(--ink);
+  font-size: 11.5px;
+  text-align: center;
+  white-space: nowrap;
+}
+
+.unmet {
+  color: var(--clay);
+  font-weight: 600;
+}
+
+.muted {
+  color: var(--ink-3);
+  font-weight: 400;
+}
+
+.unmetRow > td:first-child {
+  box-shadow: inset 2px 0 0 var(--clay);
+}

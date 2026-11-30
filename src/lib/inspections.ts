@@ -79,6 +79,26 @@ export function inspectionGroup(name: string): typeof INSPECTION_GROUPS[number][
 
 /** Keep every populated business field, including unexpected fields in either branch. */
 export function inspectionFields(fields: LayerField[], record: InspectionRecord, showEmpty: boolean) {
-  return fields.filter((field) => hasInspectionValue(record.row[field.name]) ||
+  return fields.filter((field) => !isChecklistField(field.name)) /* хяналтын хуудасны 1,100 асуулт — doc-оор */
+    .filter((field) => hasInspectionValue(record.row[field.name]) ||
     (showEmpty && (!/^zr_(hs|z)_/.test(field.name) || field.name.startsWith(record.prefix))));
+}
+
+/*
+  ХЯНАЛТЫН ХУУДАС (хэрэглэгч 2026-11-27): "Хяналт шалгалтын төрөл" (`zr_hs_turul`) нь
+  "Төлөвлөгөөт хяналт шалгалт" бол маягт хяналтын хуудсыг ЗААВАЛ бөглүүлнэ, бусад
+  төрөлд сонголттой. Сонгосон хуудас `zr_hs_huudas` (домэйн `h_01_1_4` …), асуултууд
+  `hh_*` талбарт — самбарт бүртгэлийн дэлгэрэнгүйд жагсаахгүй, doc хэлбэрээр
+  (`ChecklistRecord`).
+*/
+export const isChecklistField = (name: string) => /^hh_/.test(name);
+export const isPlanned = (value: unknown) => /^(tuluvluguut|Төлөвлөгөөт хяналт шалгалт)$/i.test(inspectionText(value));
+
+/** Бүртгэлийн `zr_hs_huudas` (код эсвэл буулгасан нэр) → хуудасны түлхүүр */
+export function checklistKeyOf(value: unknown, codes?: Record<string, string>): string | null {
+  const v = inspectionText(value);
+  if (!v) return null;
+  if (codes?.[v]) return v;
+  const byName = codes && Object.entries(codes).find(([, name]) => name === v)?.[0];
+  return byName ?? (v.startsWith("h_") ? v : null);
 }

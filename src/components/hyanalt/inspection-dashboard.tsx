@@ -2,14 +2,14 @@
 
 import * as React from "react";
 import dynamic from "next/dynamic";
-import { ArrowLeft, CalendarDays, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, ClipboardCheck, FileText, List, Loader2, MapPin, Paperclip, RotateCcw, Search, ShieldAlert, Users, X } from "lucide-react";
+import { ArrowLeft, CalendarDays, CheckCheck, ChevronDown, ChevronLeft, ChevronRight, ChevronsDown, ChevronsUp, ClipboardCheck, ClipboardList, FileText, TriangleAlert, List, Loader2, MapPin, Paperclip, RotateCcw, Search, ShieldAlert, Users, X } from "lucide-react";
 import { NoAccess, useAccess } from "@/components/auth/access";
 import { defaultBasemap, type Extent, type MapPoints } from "@/components/wells/map";
 import { viewAllowed } from "@/lib/access";
 import { arcgisBlobUrl, arcgisJson } from "@/lib/arcgis";
 import { INSPECTIONS } from "@/lib/hyanalt-layers";
 import { fetchLayerFeatures, fetchLayerInfo, serviceOf, type LayerFeatures, type LayerInfo } from "@/lib/portal-layers";
-import { INSPECTION_GROUPS, inspectionText, inspectionDate, inspectionFields, inspectionGroup, inspectionRecord, inspectionValue, inspectionYes, inspectionsByOfficer, type InspectionRecord } from "@/lib/inspections";
+import { INSPECTION_GROUPS, checklistKeyOf, isPlanned, inspectionText, inspectionDate, inspectionFields, inspectionGroup, inspectionRecord, inspectionValue, inspectionYes, inspectionsByOfficer, type InspectionRecord } from "@/lib/inspections";
 import { FilterBar, FilterMenu, PickList } from "@/components/wells/filter-bar";
 import { Columns } from "@/components/ui/resizable-columns";
 import { AreaChart, PieChart, RowChart, type Datum } from "@/components/charts";
@@ -19,6 +19,8 @@ import { cn, num } from "@/lib/utils";
 import styles from "./inspection-dashboard.module.css";
 
 const PointMap = dynamic(() => import("@/components/wells/map").then((m) => m.WellsMap), { ssr: false });
+/* Бөглөсөн хяналтын хуудас — doc хэлбэрээр (хэрэглэгч 2026-11-27); 11 хуудасны JSON тул залхуу */
+const ChecklistRecord = dynamic(() => import("@/components/hyanalt/checklist").then((m) => m.ChecklistRecord), { ssr: false });
 const LAYER = INSPECTIONS.layers[0];
 type Loaded = { info: LayerInfo; data: LayerFeatures };
 type Filter = "all" | "inspection" | "violation" | "resolved";
@@ -46,6 +48,9 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
   const [selectedId, setSelectedId] = React.useState<number | null>(null);
   const [showRecords, setShowRecords] = React.useState(false);
   const [checkType, setCheckType] = React.useState("");
+  /* Хяналтын хуудсаар шүүх (`zr_hs_huudas`), бүртгэлийн бөглөсөн хуудсыг нээх (хэрэглэгч 2026-11-27) */
+  const [sheet, setSheet] = React.useState("");
+  const [sheetOf, setSheetOf] = React.useState<number | null>(null);
   /* Нэмэлт диаграмын шүүлт (хэрэглэгч 2026-11-13) — диаграм бүр өөрийн түлхүүрээр */
   const [picks, setPicks] = React.useState<Partial<Record<PickKey, string>>>({});
   const [attachments, setAttachments] = React.useState<Map<number, Attachment[]> | null>(null);
@@ -83,7 +88,7 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
   /* Нэмэлт диаграмын шүүлт; `skip` — тухайн диаграм өөрийгөө алгасна (өөр утга руу шилжих боломж үлдэнэ) */
   const picksOk = (record: InspectionRecord, skip?: PickKey) => PICK_KEYS.every((key) => key === skip || !picks[key] || PICKS[key](record) === picks[key]);
   const searched = records.filter((record) => baseOk(record) && picksOk(record));
-  const matchesType = (record: InspectionRecord) => (filter === "all" || (filter === "resolved" ? record.resolved : record.kind === filter)) && (!checkType || record.row[record.prefix + "turul"] === checkType);
+  const matchesType = (record: InspectionRecord) => (filter === "all" || (filter === "resolved" ? record.resolved : record.kind === filter)) && (!checkType || record.row[record.prefix + "turul"] === checkType) && (!sheet || inspectionText(record.row.zr_hs_huudas) === sheet);
   const filtered = searched.filter((record) => (!district || record.district === district) && matchesType(record));
   const chartRows = (skip: PickKey) => records.filter((record) => baseOk(record) && picksOk(record, skip) && (!district || record.district === district) && matchesType(record));
   const pickChart = (key: PickKey) => ({
@@ -93,7 +98,7 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
   });
   const selected = canDb ? filtered.find((record) => record.id === selectedId) : undefined;
   const hovered = records.find((record) => record.id === tip.oid);
-  const statRows = searched.filter((record) => (!district || record.district === district) && (!checkType || record.row[record.prefix + "turul"] === checkType));
+  const statRows = searched.filter((record) => (!district || record.district === district) && (!checkType || record.row[record.prefix + "turul"] === checkType) && (!sheet || inspectionText(record.row.zr_hs_huudas) === sheet));
   const stats = [
     { id: "all" as const, label: "Нийт бүртгэл", count: statRows.length, icon: FileText },
     { id: "inspection" as const, label: "Хяналт шалгалт", count: statRows.filter((record) => record.kind === "inspection").length, icon: ClipboardCheck },
@@ -115,9 +120,13 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
   const pointIndex = selected ? points.oid.indexOf(selected.id) : -1;
   const focus = useInspectionFocus(points, visible, pointIndex);
   const pick = (id: number | null) => { if (canDb) setSelectedId(id); };
-  const clear = () => { setQuery(""); setDistrict(""); setDepartment(""); setYear(""); setFilter("all"); setCheckType(""); setPicks({}); setSelectedId(null); };
+  const clear = () => { setQuery(""); setDistrict(""); setDepartment(""); setYear(""); setFilter("all"); setCheckType(""); setSheet(""); setPicks({}); setSelectedId(null); };
   const pickCount = PICK_KEYS.filter((key) => picks[key]).length;
-  const filteredOn = !!(query || district || department || year || checkType || filter !== "all" || pickCount);
+  const filteredOn = !!(query || district || department || year || checkType || sheet || filter !== "all" || pickCount);
+  const sheetCodes = loaded?.info.fields.find((field) => field.name === "zr_hs_huudas")?.codes;
+  const opened = sheetOf != null ? records.find((record) => record.id === sheetOf) : undefined;
+  const openedKey = opened ? checklistKeyOf(opened.row.zr_hs_huudas, sheetCodes) : null;
+  const typeOf = (record: InspectionRecord) => inspectionText(record.row[record.prefix + "turul"]);
   const recordList = <div className={styles.list} aria-label="Бөглөсөн албан хаагчаар">
     {inspectionsByOfficer(filtered).map((group) => <details key={group.key} className={styles.officerGroup} open>
       <summary title={group.department}><Users size={14} /><strong>{group.name}</strong><span className="num">{group.records.length} бүртгэл</span><ChevronDown size={13} /></summary>
@@ -134,12 +143,19 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
 
   return (
     <div className={styles.root}>
-      <FilterBar title="ХЯНАЛТ ШАЛГАЛТ" activeCount={[query, district, department, year, checkType, filter !== "all"].filter(Boolean).length + pickCount} onReset={clear}>{/* Оны товч ("Бүгд · 2026") ХАСАГДСАН (хэрэглэгч 2026-11-13: "del") — огноогоор "Огноо, сараар" диаграмаас шүүнэ */}
+      <FilterBar title="ХЯНАЛТ ШАЛГАЛТ" activeCount={[query, district, department, year, checkType, sheet, filter !== "all"].filter(Boolean).length + pickCount} onReset={clear}>{/* Оны товч ("Бүгд · 2026") ХАСАГДСАН (хэрэглэгч 2026-11-13: "del") — огноогоор "Огноо, сараар" диаграмаас шүүнэ */}
         <FilterMenu label="Дүүрэг" icon={MapPin} value={district || null} active={!!district} onClear={() => setDistrict("")} width={230}>
           <PickList items={countBy(records, (record) => record.district)} selected={district || null} onPick={(value) => setDistrict(value ?? "")} />
         </FilterMenu>
         <FilterMenu label="Хэлтэс" icon={Users} value={department || null} active={!!department} onClear={() => setDepartment("")} width={280}>
           <PickList items={countBy(records, (record) => record.department)} selected={department || null} onPick={(value) => setDepartment(value ?? "")} />
+        </FilterMenu>
+        {/* Хяналт шалгалтын төрөл, хяналтын хуудас (хэрэглэгч 2026-11-27) — "Шалгалтын төрлөөр" диаграмтай НЭГ төлөв (`checkType`) */}
+        <FilterMenu label="Шалгалтын төрөл" icon={ClipboardCheck} value={checkType || null} active={!!checkType} onClear={() => setCheckType("")} width={300}>
+          <PickList items={countBy(records.filter(typeOf), typeOf)} selected={checkType || null} onPick={(value) => { setCheckType(value ?? ""); setSelectedId(null); }} />
+        </FilterMenu>
+        <FilterMenu label="Хяналтын хуудас" icon={ClipboardList} value={sheet || null} active={!!sheet} onClear={() => setSheet("")} width={420}>
+          <PickList items={countBy(records.filter((record) => inspectionText(record.row.zr_hs_huudas)), (record) => inspectionText(record.row.zr_hs_huudas))} selected={sheet || null} onPick={(value) => { setSheet(value ?? ""); setSelectedId(null); }} />
         </FilterMenu>
         <label className={styles.search}><Search size={14} /><input aria-label="Бүртгэл хайх" placeholder="Бүртгэл хайх…" value={query} onChange={(event) => setQuery(event.target.value)} />{query && <button type="button" aria-label="Хайлт арилгах" onClick={() => setQuery("")}><X size={13} /></button>}</label>
       </FilterBar>
@@ -188,7 +204,7 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
             </ResizableRow>}
           </section>
           {canDb && <aside className={styles.rightColumn} data-detail={!!selected} aria-label="Дүүргийн задаргаа, дэлгэрэнгүй">
-            {selected ? <section className={styles.detailPanel}><InspectionDetail key={selected.id} record={selected} info={loaded.info} onBack={() => setSelectedId(null)} /></section> : <>
+            {selected ? <section className={styles.detailPanel}><InspectionDetail key={selected.id} record={selected} info={loaded.info} onBack={() => setSelectedId(null)} onSheet={() => setSheetOf(selected.id)} /></section> : <>
               <div className={styles.viewSwitch} role="group" aria-label="Баруун самбар"><button type="button" aria-pressed={!showRecords} onClick={() => setShowRecords(false)}>Задаргаа</button><button type="button" aria-pressed={showRecords} onClick={() => setShowRecords(true)}><List size={13} />Бүртгэлүүд <span className="num">{filtered.length}</span></button></div>
               {showRecords ? <section className={styles.listPanel}>{recordList}</section> : <>
                 <SwitchCard views={[
@@ -206,13 +222,14 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
             </>}
           </aside>}
         </Columns>
+        {opened && openedKey && <ChecklistRecord row={opened.row} checklist={openedKey} title={opened.title} onClose={() => setSheetOf(null)} />}
         <p className={styles.sourceNote}>Суурь зураг: Esri · Мэдээлэл: Survey123 · <span className="num">{filtered.length} / {records.length}</span> бүртгэл</p>
       </>}
     </div>
   );
 }
 
-function InspectionDetail({ record, info, onBack }: { record: InspectionRecord; info: LayerInfo; onBack: () => void }) {
+function InspectionDetail({ record, info, onBack, onSheet }: { record: InspectionRecord; info: LayerInfo; onBack: () => void; onSheet: () => void }) {
   const [showEmpty, setShowEmpty] = React.useState(false);
   const groupsRef = React.useRef<HTMLDivElement>(null);
   const fields = inspectionFields(info.fields, record, showEmpty);
@@ -229,6 +246,10 @@ function InspectionDetail({ record, info, onBack }: { record: InspectionRecord; 
           <div><MapPin size={15} /><span>Байршил<strong>{record.place || "Бүртгээгүй"}</strong></span></div>
           <div><Users size={15} /><span>Бүртгэсэн албан хаагч<strong>{record.officer || "Бүртгээгүй"}</strong></span></div>
         </div>
+        {/* Бөглөсөн хяналтын хуудас — doc хэлбэрээр; төлөвлөгөөт шалгалтад заавал, бөглөөгүй бол сануулга */}
+        {inspectionText(record.row.zr_hs_huudas) ? <button type="button" className={styles.sheetButton} onClick={onSheet}>
+          <ClipboardList size={15} aria-hidden="true" /><span>Хяналтын хуудас<small>{inspectionText(record.row.zr_hs_huudas)}</small></span><ChevronRight size={14} aria-hidden="true" />
+        </button> : isPlanned(record.row.zr_hs_turul) && <p className={styles.sheetMissing}><TriangleAlert size={13} aria-hidden="true" />Хяналтын хуудас бөглөөгүй</p>}
       </div>
       <div className={styles.fieldToolbar}>
         <div className={styles.fieldSummary}><span><FileText size={13} aria-hidden="true" />Бөглөсөн талбар</span><b className="num">{populated}</b></div>

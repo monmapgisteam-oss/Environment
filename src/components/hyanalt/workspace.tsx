@@ -50,6 +50,11 @@ const InspectionScheme = dynamic(
   { ssr: false, loading: spinner },
 );
 
+const ChecklistDocument = dynamic(
+  () => import("@/components/hyanalt/checklist").then((m) => m.ChecklistDocument),
+  { ssr: false, loading: spinner },
+);
+
 
 const ChemSystemDashboard = dynamic(
   () =>
@@ -179,7 +184,8 @@ export const TABS = [
   },
   {
     /* Хэрэглэгч 2026-11-19: "Хяналт шалгалт door hynal shalgalt asuultuud, unelgee geed shine button nee".
-       Эх сурвалж ИРЭЭГҮЙ — `.hatch` "Мэдээлэл хүлээгдэж байна"; асуулт, үнэлгээг ТААМАГЛАЖ бичихгүй. */
+       2026-11-27-нд эх нь ирсэн: сайдын тушаалын хавсралт Word маягт (№ 01.1.4) — баримтын хэлбэрээр
+       (`ChecklistDocument`, `scripts/build-checklists.py` → `lib/checklists.json`). */
     id: "questions",
     group: "inspection",
     label: "Хяналтын хуудас", /* хэрэглэгч 2026-11-19 — урьд "Хяналт шалгалтын асуулт, үнэлгээ" */
@@ -315,9 +321,7 @@ export function HyanaltWorkspace() {
           ) : open === "inspections" && admin ? (
             <InspectionDashboard />
           ) : open === "questions" && admin ? (
-            <div className="hatch flex h-full items-center justify-center rounded-xs border border-dashed border-line-2">
-              <p className="px-6 text-center text-[12.5px] leading-snug text-ink-3">Мэдээлэл хүлээгдэж байна</p>
-            </div>
+            <ChecklistDocument />
           ) : open === "scheme" ? (
             <InspectionScheme />
           ) : open === "chemicals" ? (
