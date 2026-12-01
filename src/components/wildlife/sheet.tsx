@@ -127,6 +127,7 @@ export function SheetBars({
   colorOf,
   note,
   rows: limit = SHEET_ROWS,
+  emphasized = false,
 }: {
   data: Datum[];
   measure?: string;
@@ -137,6 +138,8 @@ export function SheetBars({
   /** Нэрийн ард бүдэг нэмэлт утга ("11,562 га") */
   note?: (d: Datum) => string;
   rows?: number;
+  /** Keep the inline layout, with clearer bars and room for long labels. */
+  emphasized?: boolean;
 }) {
   const [all, setAll] = React.useState(false);
   if (!data.length)
@@ -145,7 +148,9 @@ export function SheetBars({
   const shown = all ? data : data.filter((d, i) => i < limit || d.key === selected);
   /* Утгын багана хамгийн урт тоогоороо — бүх зурвас нэг цэгт дуусна */
   const digits = Math.max(3, ...shown.map((d) => sheetNum(d.value).length));
-  const cols = `minmax(0,10rem) minmax(0,1fr) calc(${digits}ch + 2px)`;
+  const cols = emphasized
+    ? `minmax(0,1.7fr) minmax(0,1fr) calc(${digits}ch + 2px)`
+    : `minmax(0,10rem) minmax(0,1fr) calc(${digits}ch + 2px)`;
   return (
     <>
       {measure ? <p className="mb-1 text-right text-[10.5px] text-ink-3">{measure}</p> : null}
@@ -153,6 +158,9 @@ export function SheetBars({
         {shown.map((d) => {
           const on = selected === d.key;
           const color = colorOf?.(d) ?? tone;
+          const fill = emphasized
+            ? `color-mix(in srgb, ${color} ${on ? 55 : 35}%, transparent)`
+            : sheetFade(color);
           const w = max > 0 && d.value ? Math.max(1.5, (d.value / max) * 100) : 0;
           const extra = note?.(d);
           return (
@@ -162,13 +170,17 @@ export function SheetBars({
               disabled={!onSelect}
               onClick={() => onSelect?.(on ? null : d.key)}
               aria-pressed={onSelect ? on : undefined}
-              title={d.label}
-              style={{ gridTemplateColumns: cols }}
+              title={emphasized ? `${d.label} · ${sheetNum(d.value)}` : d.label}
+              style={{
+                gridTemplateColumns: cols,
+                ...(emphasized ? { borderLeftColor: on ? color : "transparent" } : {}),
+              }}
               className={cn(
                 "grid w-full items-center gap-2.5 rounded-xs px-1.5 py-[3px] text-left text-[12.5px] transition-colors",
+                emphasized && "min-h-8 gap-2 border-l-2 py-1.5 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-data",
                 onSelect && "hover:bg-paper-hi",
                 on && "bg-paper-hi",
-                selected != null && !on && "opacity-45",
+                selected != null && !on && (emphasized ? "opacity-65" : "opacity-45"),
               )}
             >
               <span className="flex min-w-0 items-center gap-1.5">
@@ -176,18 +188,18 @@ export function SheetBars({
                   <span
                     aria-hidden
                     className="h-2 w-2 shrink-0 rounded-[1px]"
-                    style={{ background: sheetFade(color) }}
+                    style={{ background: fill }}
                   />
                 ) : null}
-                <span className="min-w-0 truncate text-[12px] text-ink">{d.label}</span>
+                <span className={cn("min-w-0 text-[12px] text-ink", emphasized ? "leading-snug break-words" : "truncate", emphasized && on && "font-semibold")}>{d.label}</span>
                 {extra ? (
                   <span className="num shrink-0 text-[10.5px] text-ink-3">{extra}</span>
                 ) : null}
               </span>
-              <span className="block h-2 rounded-[1px] bg-line">
+              <span aria-hidden className={cn("block h-2 rounded-[1px] bg-line", emphasized && "h-[9px]")}>
                 <span
-                  className="block h-full rounded-[1px]"
-                  style={{ width: `${w}%`, background: sheetFade(color) }}
+                  className={cn("block h-full rounded-[1px]", emphasized && "transition-[width,background-color] duration-200 motion-reduce:transition-none")}
+                  style={{ width: `${w}%`, background: fill }}
                 />
               </span>
               <span className="num text-right text-[12.5px] font-semibold text-ink">

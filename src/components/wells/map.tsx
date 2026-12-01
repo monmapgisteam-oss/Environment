@@ -4,6 +4,7 @@
 import type * as GeoJSON from "geojson";
 import { Minus, Plus } from "lucide-react";
 import * as React from "react";
+import dynamic from "next/dynamic";
 import { SceneOverlay } from "@/components/map/scene-overlay";
 import { FIREFLY } from "@/components/wells/colors";
 
@@ -13,6 +14,8 @@ import type { BoundarySet } from "@/lib/boundaries";
 import { ratioText } from "@/lib/utils";
 import { NoAccess } from "@/components/auth/access";
 import { useMapAllowed } from "@/components/auth/tab-access";
+import { useActiveDataset } from "@/lib/active-dataset";
+import type { DeptExtra } from "@/components/layers/dept-layers";
 import type { MapPoints, Extent, MapOverlay } from "./map-scale";
 import type { Basemap } from "./map-basemaps";
 import type { Fire } from "./map-symbols";
@@ -58,6 +61,9 @@ export * from "./map-layers";
   ЦЭСИЙН ЭРХЭЭР ГАЗРЫН ЗУРАГ ХААЛТТАЙ бол ({@link src/components/auth/tab-access.tsx})
   зургийн оронд блок — SDK ачаалагдахгүй, давхарга татагдахгүй.
 */
+/* "Хэлтсийн давхарга" товч — CATALOG, data-bank татагддаг тул залхуу (мөчлөг импортоос ч сэргийлнэ) */
+const DeptLayers = dynamic(() => import("@/components/layers/dept-layers").then((m) => m.DeptLayers), { ssr: false });
+
 export function WellsMap(props: React.ComponentProps<typeof WellsMapBody>) {
   if (!useMapAllowed()) return <NoAccess className="h-full w-full" text="Газрын зураг харах эрх байхгүй байна" />;
   return <WellsMapBody {...props} />;
@@ -95,6 +101,8 @@ function WellsMapBody({
   overlays,
   adminLines = true,
   credit,
+  deptLayers = true,
+  deptExtra,
   shapes,
   grades,
   weights,
@@ -213,6 +221,20 @@ function WellsMapBody({
    * масштаб байрандаа. Самбар энэ мөрийг зураг дээр ТУСАД НЬ тавихгүй — давхцана.
    */
   credit?: string;
+  /**
+   * "Хэлтсийн давхарга" товч (хэрэгслийн баганад, ойртуулах товчны ДЭЭР) —
+   * хажуугийн "Өгөгдлийн багц"-ын идэвхтэй хэсгийн бусад давхаргыг самбарынх нь
+   * тэмдэглэгээгээр давхарлана ({@link src/components/layers/dept-layers.tsx}).
+   * Анхдагч асаалттай; засварлагчийн зураг зэрэгт `false`.
+   */
+  deptLayers?: boolean;
+  /**
+   * Самбарын ӨӨРИЙН суурь давхаргын унтраалга — "Хэлтсийн давхарга" цонхны ДЭЭД
+   * хэсэгт ("Суурь давхарга"). Баавгайн самбарын ойн төрөл, нэгж талбар
+   * (хэрэглэгч 2026-12-01: "ter oin turul bolon negj talbariig heltsiin dawhraga
+   * hesegruu oruulaarai").
+   */
+  deptExtra?: DeptExtra[];
   /**
    * ДАТА олон өнцөгт — харилцдаг: `properties.oid`-оор товшилт, hover,
    * `properties.c`-д өнгө, `properties.t`-д шошго.
@@ -878,7 +900,8 @@ function WellsMapBody({
         const id = oid[i];
         const mark = marks[id];
         if (!mark || !inView(lon[i], lat[i]) || clustered?.has(id)) continue;
-        want.set(id, { mark, pos: [lon[i], lat[i]] });
+        /* `pulseColor` тэмдэглэгээний хүрээнд ч (амьтны дуудлага — төрлийн өнгө) */
+        want.set(id, { mark, pos: [lon[i], lat[i]], tint: pulseColorRef.current?.(id) });
       }
       draw(want);
     };
@@ -946,6 +969,8 @@ function WellsMapBody({
     Esri-ийн `SceneView` — 2D зураг доор нь амьд үлдэнэ.
   */
   const [dim, setDim] = React.useState<"2d" | "3d">("2d");
+  /* Хэлтсийн ажлын талбарт л (хажуугийн "Өгөгдлийн багц" зарласан хэсэг) */
+  const active = useActiveDataset();
   const root = React.useRef<HTMLDivElement>(null);
   /*
     3D-д самбарын 2D зурагт зориулсан ХӨВӨГЧ удирдлагууд (нэмэлт давхаргын
@@ -1062,6 +1087,9 @@ function WellsMapBody({
       {/* Ойртуулах, 2D/3D — баруун ирмэгийн дундад; дээрх хэрэгслүүд (суурь
           зураг, давхарга …) `--rail-shift`-ээр буугдаж түүний ДЭЭР залгана */}
       <div className="map-rail absolute top-[calc(50%-28px)] right-2.5 z-10 flex flex-col items-end gap-2">
+        {dim === "2d" && deptLayers && active ? (
+          <DeptLayers key={active.scope} scope={active.scope} tab={active.tab} extra={deptExtra} />
+        ) : null}
         {dim === "2d" && <ZoomButtons engine={engine} />}
         <DimensionToggle value={dim} onChange={setDim} />
       </div>

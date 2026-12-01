@@ -22,7 +22,7 @@ import { WASTE as LANDFILL } from "@/lib/hyanalt-layers";
 import { LICENSES_SERVICE } from "@/lib/licenses";
 import { fetchMinerals, MINERALS_SERVICE } from "@/lib/minerals";
 import { PETITIONS_SERVICE } from "@/lib/petitions";
-import { BEAR_LAYER } from "@/lib/bears";
+import { BEAR_LAYER, HARMED, harmLabel, hasHarm } from "@/lib/bears";
 import { BIOTECH_SERVICE } from "@/lib/biotech";
 import { ECO_SERVICE } from "@/lib/eco-corridors";
 import type { EditTarget } from "@/lib/edit-targets";
@@ -267,7 +267,7 @@ const STATUS_RULES: [RegExp, string][] = [
 ];
 const statusHex = (v: string) => STATUS_RULES.find(([re]) => re.test(v.toLowerCase()))?.[1] ?? "#ffffff";
 const tidy = (v: unknown) => s(v).replace(/\s+/g, " ") || "Бүртгэгдээгүй";
-const bearStatus = (a: Attrs) => (tidy(a["хохирол"]) !== "Бүртгэгдээгүй" ? "Гэмтсэн, хөнөөсөн" : tidy(a["баталгаажилт"]));
+const bearStatus = (a: Attrs) => (hasHarm(a["хохирол"]) ? HARMED : harmLabel(tidy(a["баталгаажилт"])));
 const bear: Look = {
   fields: ["баталгаажилт", "хохирол"],
   points: (d) => {

@@ -571,7 +571,7 @@ export function AreaChart({
   const total = data.reduce((a, d) => a + d.value, 0);
   const interactive = Boolean(onSelect);
 
-  if (data.length < 2) {
+  if (!data.length) {
     return (
       <div className="py-6 text-center text-[12px] text-ink-3">
         Үзүүлэлт байхгүй
@@ -588,19 +588,19 @@ export function AreaChart({
     тул энэ тоо шууд пиксель гэсэн үг.
   */
   const pad = labels ? 15 : 3;
-  const xs = (i: number) => (i / (data.length - 1)) * W;
+  const xs = (i: number) => data.length === 1 ? W / 2 : (i / (data.length - 1)) * W;
   const ys = (v: number) => pad + (1 - v / max) * (height - pad);
 
   const pts = data.map((d, i) => ({ x: xs(i), y: ys(d.value) }));
   const line = smoothPath(pts);
-  const area = `${line} L ${W},${height} L 0,${height} Z`;
+  const area = data.length > 1 ? `${line} L ${W},${height} L 0,${height} Z` : "";
 
   /* Олон сонголттой үед ЭХНИЙХ нь голын бичвэрийг эзэлнэ — бөгжний
      нүх нэгээс олон утга багтаахгүй */
   const selIdx = nothingPicked(selected)
     ? -1
     : data.findIndex((d) => picked(selected, d.key));
-  const active = hover ?? selIdx;
+  const active = hover != null && hover < data.length ? hover : selIdx;
 
   const ticks = data.map((d, i) => (formatTick ? formatTick(d, i) : d.label));
   /*
@@ -683,7 +683,7 @@ export function AreaChart({
         */}
         {labels
           ? (() => {
-              const GAP = 100 / (data.length - 1);
+              const GAP = 100 / Math.max(1, data.length - 1);
               /* Хоёр шошгын хооронд үлдэх ХАМГИЙН БАГА зай, хувиар */
               const MIN = 11;
               const step = Math.max(1, Math.ceil(MIN / GAP));
@@ -692,7 +692,7 @@ export function AreaChart({
                 if (i !== 0 && i !== last && i % step !== 0) return null;
                 /* Сүүлчийнхтэй мөргөлдөх завсрын шошгыг алгасна */
                 if (i !== 0 && i !== last && (last - i) * GAP < MIN) return null;
-                const at = (i / last) * 100;
+                const at = xs(i);
                 return (
                   <span
                     key={d.key}
@@ -705,7 +705,7 @@ export function AreaChart({
                       left: `${at}%`,
                       top: `${(ys(d.value) / height) * 100}%`,
                       transform: `translate(${
-                        i === 0 ? "0%" : i === last ? "-100%" : "-50%"
+                        last === 0 ? "-50%" : i === 0 ? "0%" : i === last ? "-100%" : "-50%"
                       }, calc(-100% - 6px))`,
                     }}
                   >
@@ -723,7 +723,7 @@ export function AreaChart({
             aria-hidden
             className="pointer-events-none absolute size-[5px] -translate-x-1/2 -translate-y-1/2 rounded-full ring-2 ring-paper-2 transition-opacity"
             style={{
-              left: `${(i / (data.length - 1)) * 100}%`,
+              left: `${xs(i)}%`,
               top: `${(ys(d.value) / height) * 100}%`,
               background: tone,
               opacity: active < 0 ? 0.5 : active === i ? 1 : 0.15,
@@ -746,9 +746,9 @@ export function AreaChart({
             (хэрэглэгч 2026-10-23, ойн ТХГН "Он": "eniig") */}
         <div className="absolute inset-0">
           {data.map((d, i) => {
-            const step = 100 / (data.length - 1);
-            const from = Math.max(0, (i - 0.5) * step);
-            const to = Math.min(100, (i + 0.5) * step);
+            const step = 100 / Math.max(1, data.length - 1);
+            const from = data.length === 1 ? 0 : Math.max(0, (i - 0.5) * step);
+            const to = data.length === 1 ? 100 : Math.min(100, (i + 0.5) * step);
             return (
               <button
                 key={d.key}
@@ -756,9 +756,11 @@ export function AreaChart({
                 tabIndex={interactive ? 0 : -1}
                 onMouseEnter={() => setHover(i)}
                 onFocus={() => setHover(i)}
+                onBlur={() => setHover(null)}
                 onClick={() => onSelect?.(clickValue(selected, d.key))}
                 aria-label={`${d.label}: ${num(d.value)}`}
-                className={cn("absolute inset-y-0", interactive && "cursor-pointer")}
+                aria-pressed={interactive ? picked(selected, d.key) : undefined}
+                className={cn("absolute inset-y-0 focus-visible:outline-2 focus-visible:-outline-offset-2 focus-visible:outline-data", interactive && "cursor-pointer")}
                 style={{ left: `${from}%`, width: `${to - from}%` }}
               />
             );
@@ -766,7 +768,7 @@ export function AreaChart({
         </div>
 
         {/* Hover самбар */}
-        {hover !== null ? (
+        {hover !== null && hover < data.length ? (
           <Tooltip
             index={hover}
             count={data.length}
@@ -813,12 +815,12 @@ export function AreaChart({
       <div className={cn("relative", tilt ? "mt-2 h-7" : "mt-1.5 h-[10px]")}>
         {data.map((d, i) => {
           const last = data.length - 1;
-          const edge = tilt ? "-50%" : i === 0 ? "0%" : i === last ? "-100%" : "-50%";
+          const edge = tilt || last === 0 ? "-50%" : i === 0 ? "0%" : i === last ? "-100%" : "-50%";
           return (
             <span
               key={d.key}
               className="absolute top-0 flex"
-              style={{ left: `${(i / last) * 100}%`, transform: `translateX(${edge})` }}
+              style={{ left: `${xs(i)}%`, transform: `translateX(${edge})` }}
             >
               <span
                 className={cn(
@@ -865,7 +867,7 @@ function Tooltip({
   selected: boolean;
 }) {
   // Ирмэг рүү ойртохоор голлуулахаа больж, дотогшоо түшинэ
-  const t = index / (count - 1);
+  const t = count === 1 ? 0.5 : index / (count - 1);
   const anchor = t < 0.22 ? "left" : t > 0.78 ? "right" : "center";
   const shift =
     anchor === "left" ? "0%" : anchor === "right" ? "-100%" : "-50%";

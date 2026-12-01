@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { MapToolStack } from "@/components/map/tool-stack";
 import dynamic from "next/dynamic";
 import {
   Building2,
@@ -15,7 +14,6 @@ import {
 } from "lucide-react";
 import { RowChart, YearRange, type Datum } from "@/components/charts";
 import { BasemapGallery } from "@/components/map/basemap-gallery";
-import { MineralLayers } from "@/components/orchin/mineral-layers";
 import { MapTip, MapTipRow, useMapTip } from "@/components/map/hover-tip";
 import { FilterBar, FilterMenu, PickList } from "@/components/wells/filter-bar";
 import { Columns } from "@/components/ui/resizable-columns";
@@ -24,7 +22,7 @@ import {
   defaultBasemap,
   type Basemap,
   type Extent,
-  type MapOverlay,
+  
   type MapPoints,
 } from "@/components/wells/map";
 import { Bounds } from "@/lib/extent";
@@ -84,8 +82,6 @@ export function MineralsDashboard() {
   const tip = useMapTip();
 
   const [basemap, setBasemap] = React.useState<Basemap>(defaultBasemap);
-  /* Бүлгийн бусад дөрвөн бүртгэлийн дүрс — "Давхарга" товчоор (`MineralLayers`); хилийн дээр */
-  const [layers, setLayers] = React.useState<MapOverlay[]>([]);
 
   /* Одоогийн оныг НЭГ УДАА барина — зурагдалт бүрд шинэчилбэл сервер ба
      хөтчийн зураг зөрнө */
@@ -401,13 +397,9 @@ export function MineralsDashboard() {
                 onSelect={(oid) => setPicked(sel === oid ? null : oid)}
                 onHover={tip.onHover}
                 focus={focus}
-                overlays={layers}
                 cluster={false}
               />
               <BasemapGallery value={basemap} onChange={setBasemap} />
-              <MapToolStack>
-                <MineralLayers current="minerals" value={layers} onChange={setLayers} />
-              </MapToolStack>
           
               {/*
                 ХӨВӨГЧ ТАЙЛБАР. Хугацаа нь дээд мөрөнд: зөвшөөрөл ХЭЗЭЭ

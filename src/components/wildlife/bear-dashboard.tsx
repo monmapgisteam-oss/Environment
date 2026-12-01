@@ -54,6 +54,9 @@ import {
   type BearCase,
   type BearData,
   type BearInput,
+  HARMED,
+  harmLabel,
+  hasHarm,
 } from "@/lib/bears";
 import { cn, num } from "@/lib/utils";
 import { offDistricts, offText } from "@/lib/district-check";
@@ -133,59 +136,6 @@ const attrOf = (row: Record<string, unknown> | undefined, name: string) => {
   const k = Object.keys(row).find((x) => x.toLowerCase() === name);
   return k ? row[k] : undefined;
 };
-
-/** Суурь давхаргын унтраалга — зургийн тайлбарын дээд хэсэг */
-function BaseToggle({
-  on,
-  onChange,
-  swatch,
-  label,
-  note,
-  error,
-}: {
-  on: boolean;
-  onChange: (v: boolean) => void;
-  swatch: string[];
-  label: string;
-  note: string | null;
-  error?: boolean;
-}) {
-  return (
-    <div>
-      <label className="flex cursor-pointer items-center gap-1.5">
-        <input
-          type="checkbox"
-          checked={on}
-          onChange={(e) => onChange(e.target.checked)}
-          className="size-3 accent-(--tone)"
-        />
-        <span className="flex items-center">
-          {/* Хил л давхаргад (ойн хэсэглэл) тэмдэг ОГТ БАЙХГҮЙ — хоосон
-              дөрвөлжин нь хоёр дахь чагт мэт, зураас нь илүүц уншигдаж байв
-              (хэрэглэгч 2026-10-20) */}
-          {swatch.map((c) => (
-            <span
-              key={c}
-              className="size-2.5 border border-black/30"
-              style={{ background: c, opacity: on ? 0.85 : 0.35 }}
-            />
-          ))}
-        </span>
-        <span className={on ? "text-ink" : "text-ink-3"}>{label}</span>
-      </label>
-      {note ? (
-        <p
-          className={cn(
-            "mt-0.5 pl-[18px] text-[10px] leading-tight",
-            error ? "text-clay" : "text-ink-3",
-          )}
-        >
-          {note}
-        </p>
-      ) : null}
-    </div>
-  );
-}
 
 const PointMap = dynamic(
   () => import("@/components/wells/map").then((m) => m.WellsMap),
@@ -268,7 +218,7 @@ const DIMS: Dim[] = [
     },
   },
   /* Газрын зургийн ангилалтай НЭГ (`mapStatus`) — хохиролтой тохиолдол
-     "Гэмтсэн, хөнөөсөн" мөрөнд (хэрэглэгч 2026-10-20: тайлбар, диаграм "яг
+     "Гэмтсэн" мөрөнд (хэрэглэгч 2026-10-20: тайлбар, диаграм "яг
      ижил"). Цонх нь эх баталгаажилтаа харуулсаар. */
   { id: "status", title: "Баталгаажилт", keyOf: (r) => mapStatus(r) },
   {
@@ -353,17 +303,15 @@ const statusHex = (v: string) => {
   return STATUS_RULES.find(([re]) => re.test(t))?.[1] ?? OTHER_HEX;
 };
 
-const HARMED = "Гэмтсэн, хөнөөсөн";
 
 /**
  * ЗУРАГ ДЭЭРХ АНГИЛАЛ — хохиролтой тохиолдол (хүн гэмтсэн, хөнөөсөн, эд
- * хөрөнгө сүйтгэсэн) баталгаажилтаасаа үл хамааран "Гэмтсэн, хөнөөсөн"
+ * хөрөнгө сүйтгэсэн) баталгаажилтаасаа үл хамааран "Гэмтсэн"
  * (хэрэглэгч 2026-10-20, № 28 БЗД 35-р хороо: "хар саарал шүү"). Тэр мөрийн
  * баталгаажилт нь өөр утгатай байж болох тул ХОХИРОЛ талбараар таана.
  * Диаграм, цонх нь эх баталгаажилтаа харуулсаар.
  */
-const mapStatus = (r: BearCase) =>
-  str(r.attrs["хохирол"]) !== NONE ? HARMED : r.status;
+const mapStatus = (r: BearCase) => (hasHarm(r.attrs["хохирол"]) ? HARMED : harmLabel(r.status));
 
 type Filters = Partial<Record<string, string>>;
 
@@ -907,7 +855,7 @@ export function BearDashboard() {
       confirmed: c("Батлагдсан"),
       track: c("Мөр олдсон"),
       fake: c("Хуурамч (баавгай биш)"),
-      harm: kept.filter((r) => str(r.attrs["хохирол"]) !== NONE).length,
+      harm: kept.filter((r) => hasHarm(r.attrs["хохирол"])).length,
     };
   }, [shown, sel]);
 
@@ -1205,6 +1153,26 @@ export function BearDashboard() {
                 marks={offMarks}
                 labels={labels}
                 overlays={overlays}
+                deptExtra={[
+                  {
+                    id: "forest-types",
+                    label: "Ойн төрөл",
+                    on: baseOn.types,
+                    onChange: (v) => setBaseOn((b) => ({ ...b, types: v })),
+                    swatches: [FOREST_TYPES[0].hex],
+                    note: typesErr,
+                    error: Boolean(typesErr),
+                  },
+                  {
+                    id: "parcels",
+                    label: "Нэгж талбар",
+                    on: baseOn.parcel,
+                    onChange: (v) => setBaseOn((b) => ({ ...b, parcel: v })),
+                    swatches: ["#c3cad3"],
+                    note: parcelErr,
+                    error: Boolean(parcelErr),
+                  },
+                ]}
                 onView={onView}
                 adminLines={false}
                 cluster={false}
@@ -1227,67 +1195,8 @@ export function BearDashboard() {
                   />
                 </button>
                 <div className={cn("mt-1 space-y-1", !legendOpen && "hidden")}>
-                <BaseToggle
-                  on={baseOn.types}
-                  onChange={(v) => setBaseOn((b) => ({ ...b, types: v }))}
-                  swatch={FOREST_TYPES.slice(0, 1)
-                    .concat(FOREST_TYPES.slice(4, 5), FOREST_TYPES.slice(8, 9))
-                    .map((t) => t.hex)}
-                  label="Ойн төрөл"
-                  note={
-                    typesErr ??
-                    (baseOn.types && !types ? "Ачаалж байна…" : null)
-                  }
-                  error={Boolean(typesErr)}
-                />
-                {baseOn.types && types?.length ? (
-                  <div className="space-y-0.5 pl-[18px]">
-                    {[...new Set(types.map((t) => t.group))].map((g) => (
-                      <div key={g}>
-                        <div className="text-[9.5px] uppercase tracking-wide text-ink-3">
-                          {g}
-                        </div>
-                        <div className="grid grid-cols-2 gap-x-2">
-                          {types
-                            .filter((t) => t.group === g)
-                            .map((t) => (
-                              <div
-                                key={t.key}
-                                className="flex min-w-0 items-center gap-1 text-[10px]"
-                                title={t.key}
-                              >
-                                <span
-                                  className="size-2 shrink-0 border border-black/30"
-                                  style={{ background: t.hex }}
-                                />
-                                <span className="truncate">{t.key}</span>
-                              </div>
-                            ))}
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                ) : null}
-                <BaseToggle
-                  on={baseOn.parcel}
-                  onChange={(v) => setBaseOn((b) => ({ ...b, parcel: v }))}
-                  swatch={["#c3cad3"]}
-                  label="Нэгж талбар"
-                  note={
-                    !baseOn.parcel
-                      ? null
-                      : parcelErr
-                        ? parcelErr
-                        : !close
-                          ? `1:${num(PARCEL_SCALE)}-аас ойртоход харагдана`
-                          : parcels.capped
-                            ? `${num(parcels.total ?? 0)} нэгж талбар — ойртуулна уу`
-                            : null
-                  }
-                  error={Boolean(parcelErr)}
-                />
                 {legend.length ? (
-                  <div className="space-y-1 border-t border-line pt-1">
+                  <div className="space-y-1">
                     {legend.map((t) => (
                       <div key={t} className="flex items-center gap-1.5">
                         <span
@@ -1485,7 +1394,7 @@ function CaseCard({
   const [err, setErr] = React.useState<string | null>(null);
   const a = r.attrs;
   const khoroo = val(a["хороо"]);
-  const harm = val(a["хохирол"]);
+  const harm = hasHarm(a["хохирол"]) ? val(a["хохирол"]) : "";
   /*
     ХУУРАМЧ тохиолдолд тэмдэглэл нь "юу байсан" гэдгийг хэлнэ (хэрэглэгч
     2026-10-20: "хуурамч гэхдээ pop up дээр юу байсныг харагдана" — нохой,
@@ -1669,7 +1578,7 @@ function BearForm({
       "Тодорхойгүй",
       "Буцааж тавьсан",
       "Буцааж хөөж гарсан",
-      "Гэмтсэн, хөнөөсөн",
+      "Гэмтсэн",
       ...uniq("баталгаажилт"),
     ]),
   ];

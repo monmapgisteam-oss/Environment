@@ -1568,6 +1568,7 @@ export const DICT: Record<string, string> = {
   "Хүрэн баавгай": "Brown bear",
   "Тохиолдол устгах": "Delete incident",
   "Гэмтсэн, хөнөөсөн": "Injured or killed",
+  Гэмтсэн: "Injured",
   "Минжний судалгаа": "Beaver survey",
   "Судалгааны үе": "Survey period",
   "Судалгааны талбай": "Survey areas",

@@ -12,6 +12,7 @@ import {
   PawPrint,
   Rat,
   Sprout,
+  TreeDeciduous,
   Squirrel,
   Sticker,
   Tractor,
@@ -25,6 +26,7 @@ import {
 } from "@/components/ui/source-tabs";
 import { useAccess } from "@/components/auth/access";
 import { TabAccess } from "@/components/auth/tab-access";
+import { SURVEYS, SURVEY_IDS, type SurveyId } from "./monitoring-surveys";
 
 /*
   Хэлтсийн сэдвүүд. Самбар хооронд сольж харна.
@@ -175,6 +177,18 @@ export const GROUPS = [
 type GroupId = (typeof GROUPS)[number]["id"];
 
 /*
+  УРГАМЛЫН ДОТООД БҮЛЭГ (хэрэглэгч 2026-12-01: "urgamal deed dood gj buleglene
+  odoo bga 3 urgamal dood bulegt orno"). Жагсаалт доторх задардаг мөр
+  (`SourceTabs sections`, табын `section`). Хаг, хөвд, мөөг — доод ургамал.
+  ⚠ Дээд ургамлын эх сурвалж ирээгүй — цэсгүй бүлэг "Мэдээлэл хүлээгдэж байна".
+  ⚠ Хөвдийг доод ургамалд оруулсан нь хэрэглэгчийн шийдвэр.
+*/
+const PLANT_SECTIONS = [
+  { id: "deed", label: "Дээд ургамал", note: "Мэдээлэл хүлээгдэж байна", icon: TreeDeciduous },
+  { id: "dood", label: "Доод ургамал", note: "Хаг · хөвд · мөөг", icon: Sprout },
+] as const;
+
+/*
   Табны нэр ТОВЧ байх ёстой. Албан ёсны бүтэн нэрийг `full`-д үлдээж,
   самбар дээр нь харуулна.
 
@@ -263,6 +277,7 @@ export const TABS = [
   {
     id: "lichens",
     group: "urgamal",
+    section: "dood",
     label: "Хаг",
     note: "181 зүйл · 40 судалгааны цэг",
     full: "Байгалийн ургамлын олон янз байдал, генетик нөөц, хамгаалал — хаг",
@@ -271,6 +286,7 @@ export const TABS = [
   {
     id: "hovd",
     group: "urgamal",
+    section: "dood",
     label: "Хөвд",
     note: "30 цэг · 55 зүйл",
     full: "Хөвдний судалгааны цэгүүд",
@@ -279,6 +295,7 @@ export const TABS = [
   {
     id: "moog",
     group: "urgamal",
+    section: "dood",
     label: "Мөөг",
     note: "55 цэг · 47 зүйл",
     full: "Мөөгний судалгааны цэгүүд",
@@ -301,12 +318,13 @@ export const TABS = [
     id: "monitoring",
     group: "amitan",
     label: "Мониторинг судалгаа",
-    /* Тоо нь ДАТАТАЙ судалгаанынх: хоёр нь эх сурвалжаа хүлээж
-       байгаа тул "4 судалгаа" гэвэл хоёр нь хоосон гэдэг нь
-       нуугдана */
-    note: "2 судалгаа · 1 хүлээгдэж буй",
+    /* Гурван судалгаа бүгд дататай (2026-11-13-нд дуудлага, мониторинг
+       порталын маягтаар ирсэн) */
+    note: "3 судалгаа",
     full: "Мониторинг судалгааны сан",
     icon: ClipboardList,
+    /* Гурван судалгаа хажуугийн жагсаалтад доор нь задарна */
+    subs: SURVEYS,
   },
 ] as const;
 
@@ -318,6 +336,8 @@ export function WildlifeWorkspace() {
   /* Сонголт хадгалагдана — хэрэглэгч ажлаа тасалдуулаад буцаж ирэхэд
      хамгийн сүүлд харж байсан самбар нээгдэнэ */
   const [tab, pick] = useStoredTab<TabId>("wildlife.tab", IDS, "rescues", "amitan-urgamal");
+  /* Мониторинг судалгааны сонгосон гишүүн — жагсаалтын дэд мөрөөс */
+  const [survey, pickSurvey] = useStoredTab<SurveyId>("wildlife.monitoring", SURVEY_IDS, "songino");
 
   /* Бүлэг нь ТУСДАА төлөв БИШ — сонгосон сэдвээсээ гарна */
   const group: GroupId = TABS.find((t) => t.id === tab)?.group ?? GROUPS[0].id;
@@ -343,7 +363,9 @@ export function WildlifeWorkspace() {
     <div className="department-workspace">
       {/* Бүлэг болон өгөгдлийн багцын сонголт зүүн панельд байрлана. */}
       <SourceTabs
-        scope="amitan-urgamal" groupControl={<TabGroups groups={groups} value={group} onChange={pickGroup} />} tabs={shown} value={tab} onChange={pick} label="Сэдэв" />
+        scope="amitan-urgamal" groupControl={<TabGroups groups={groups} value={group} onChange={pickGroup} />} tabs={shown} value={tab} onChange={pick} label="Сэдэв"
+        sections={group === "urgamal" ? PLANT_SECTIONS : undefined}
+        subValue={survey} onSubChange={(_, s) => pickSurvey(s as SurveyId)} />
 
       {/*
         ⚠ `key` нь ЗААВАЛ: доорх салаануудын зургаа нь НЭГ бүрэлдэхүүн
@@ -374,7 +396,7 @@ export function WildlifeWorkspace() {
           ) : tab === "biotechnik" ? (
             <BiotechDashboard />
           ) : (
-            <MonitoringWorkspace />
+            <MonitoringWorkspace survey={survey} />
           )}
         </TabAccess>
       </div>

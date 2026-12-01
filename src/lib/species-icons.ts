@@ -45,8 +45,23 @@ function speciesIconKey(name: string): keyof typeof ICONS {
   return "mammal";
 }
 
+/*
+  Амьтны АНГИ мэдэгдэж байвал (маягтын "Амьтны анги", `animalClass`) тэмдэг
+  түүгээр — нэрийн түлхүүр үг алдаж болно ("Дөлөн цэгцүүхэй" шувуу атлаа
+  хөхтний тэмдэг авах байв). Гүрвэл, хоёр нутагтанд тусдаа тэмдэг байхгүй.
+*/
+const BY_CLASS: Record<string, keyof typeof ICONS> = {
+  Хөхтөн: "mammal",
+  Жигүүртэн: "bird",
+  "Мөлхөгч (могой)": "snake",
+  "Мөлхөгч (гүрвэл)": "snake",
+  "Хоёр нутагтан": "turtle",
+  Загас: "fish",
+  Шавж: "bug",
+};
+
 /** Газрын зурагт шууд оруулах SVG. Агуулга нь тогтмол — гаднын оролт орохгүй. */
-export function speciesIconSvg(name: string) {
-  const body = ICONS[speciesIconKey(name)];
+export function speciesIconSvg(name: string, klass?: string) {
+  const body = ICONS[(klass && BY_CLASS[klass]) || speciesIconKey(name)];
   return `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">${body}</svg>`;
 }

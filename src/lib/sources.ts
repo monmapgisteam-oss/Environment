@@ -6,6 +6,7 @@
  * нэмэгдэнэ.
  */
 
+import { CALLS_SERVICE } from "@/lib/animal-calls";
 import { ASSESSMENT_SERVICES } from "@/lib/assessment";
 import { DAMAGED_SERVICE } from "@/lib/damaged";
 import { PARCELS_SERVICE } from "@/lib/eco-corridors";
@@ -80,6 +81,12 @@ export const SOURCES: Source[] = [
     url: PARCELS_SERVICE,
   },
   ...portalSources("amitan-urgamal", WILDLIFE),
+  {
+    slug: "amitan-urgamal",
+    name: "Амьтны дуудлага, мониторинг судалгаа",
+    kind: "ArcGIS Enterprise FeatureServer",
+    url: CALLS_SERVICE,
+  },
   {
     slug: "orchin",
     name: "Нүхэн жорлонгийн бүртгэл, орчны үнэлгээ",

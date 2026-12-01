@@ -6,6 +6,7 @@ import { cn } from "@/lib/utils";
 import { useAccess } from "@/components/auth/access";
 import { logEvent } from "@/lib/audit";
 import { EditCard } from "@/components/edit/edit-card";
+import { setActiveDataset } from "@/lib/active-dataset";
 
 export function useStored(key: string): string | null {
   return React.useSyncExternalStore(
@@ -47,10 +48,21 @@ export type SourceTab = {
   /** `sections` өгсөн үед аль бүлгийн дотор жагсагдах вэ */
   group?: string;
   /**
+   * `sections`-ийн бүлэг — `group` нь өөр зорилгоор (дээд талын бүлгийн товч)
+   * хэрэглэгдсэн үед. Өгвөл `group`-ээс давуу.
+   */
+  section?: string;
+  /**
    * ГАДААД СИСТЕМ — өгвөл мөр нь сонгогдохгүй, тэр хаяг руу шинэ цонхоор
    * шилжинэ (хэрэглэгч 2026-10-21: уулын ажлын төлөвлөгөө → eic.mn).
    */
   href?: string;
+  /**
+   * ДЭД САЛБАР — өгвөл мөр дарахад доор нь задарна (хэрэглэгч 2026-12-01,
+   * амьтан ургамлын "Мониторинг судалгаа": "3 turliig hajuugiin paneld
+   * sudalgaa deeree darahaar zadardag"). Сонголтыг `subValue`/`onSubChange`.
+   */
+  subs?: readonly { id: string; label: string; note: string; icon: LucideIcon }[];
 };
 
 /** Жагсаалт доторх задардаг бүлгийн мөр */
@@ -58,7 +70,7 @@ export type SourceSection = { id: string; label: string; note: string; icon: Luc
 
 /** Persistent dataset navigation shared by department workspaces. */
 export function SourceTabs<T extends string>({
-  tabs: allTabs, value, onChange, label = "Эх сурвалж", enabled, onToggle, groupControl, sections, scope,
+  tabs: allTabs, value, onChange, label = "Эх сурвалж", enabled, onToggle, groupControl, sections, scope, subValue, onSubChange,
 }: {
   tabs: readonly (SourceTab & { id: T })[];
   value: T;
@@ -76,15 +88,33 @@ export function SourceTabs<T extends string>({
   sections?: readonly SourceSection[];
   /** Хэлтсийн slug — өгвөл эрхгүй цэс жагсаалтад ГАРАХГҮЙ */
   scope?: string;
+  /** `subs`-тэй цэсийн сонгосон дэд салбар */
+  subValue?: string;
+  onSubChange?: (tab: T, sub: string) => void;
 }) {
   const { allowsTab } = useAccess();
   const tabs = scope ? allTabs.filter((t) => allowsTab(scope, t.id)) : allTabs;
+  /* Идэвхтэй хэсэг, цэс — газрын зургийн "Хэлтсийн давхарга" товч ({@link setActiveDataset}) */
+  React.useEffect(() => {
+    if (!scope) return;
+    setActiveDataset({ scope, tab: value });
+    return () => setActiveDataset(null);
+  }, [scope, value]);
   const [query, setQuery] = React.useState("");
-  const home = tabs.find((t) => t.id === value)?.group;
+  const sectionOf = (t: SourceTab) => t.section ?? t.group;
+  const cur = tabs.find((t) => t.id === value);
+  const home = cur ? sectionOf(cur) : undefined;
   const [toggled, setToggled] = React.useState<Record<string, boolean>>({});
   const isOpen = (id: string) => toggled[id] ?? id === home;
   const q = query.trim().toLocaleLowerCase("mn");
-  const matches = tabs.filter((tab) => `${tab.label} ${tab.note} ${tab.full ?? ""}`.toLocaleLowerCase("mn").includes(q));
+  const matches = tabs.filter((tab) =>
+    `${tab.label} ${tab.note} ${tab.full ?? ""} ${(tab.subs ?? []).map((x) => `${x.label} ${x.note}`).join(" ")}`
+      .toLocaleLowerCase("mn")
+      .includes(q),
+  );
+  /* Дэд салбартай мөр: сонгосон үед анхдагчаар задарсан */
+  const [subOpen, setSubOpen] = React.useState<Record<string, boolean>>({});
+  const subsOpen = (id: string) => (q ? true : (subOpen[id] ?? id === value));
 
   function choose(tab: SourceTab & { id: T }) {
     if (tab.checkable && !enabled?.has(tab.id)) onToggle?.(tab.id);
@@ -103,6 +133,56 @@ export function SourceTabs<T extends string>({
         </div>
       );
     const selected = value === tab.id && (!tab.checkable || enabled?.has(tab.id));
+    if (tab.subs?.length) {
+      const open = subsOpen(tab.id);
+      return (
+        <div key={tab.id} className="dataset-panel-section">
+          <div className={cn("dataset-panel-item", selected && "is-selected")}>
+            <button
+              type="button"
+              className="dataset-panel-choice"
+              aria-expanded={open}
+              title={tab.full ?? tab.label}
+              onClick={() => {
+                if (value !== tab.id) {
+                  onChange(tab.id);
+                  setSubOpen((m) => ({ ...m, [tab.id]: true }));
+                } else setSubOpen((m) => ({ ...m, [tab.id]: !open }));
+              }}
+            >
+              <tab.icon size={18} strokeWidth={1.5} className="dataset-panel-item-icon" />
+              <span className="dataset-panel-copy"><strong>{tab.label}</strong><span>{tab.note}</span></span>
+              <ChevronDown size={14} className={cn("dataset-panel-chevron", !open && "-rotate-90")} aria-hidden="true" />
+            </button>
+          </div>
+          {open && (
+            <div className="dataset-panel-children">
+              {tab.subs.map((x) => {
+                const on = selected && subValue === x.id;
+                return (
+                  <div key={x.id} className={cn("dataset-panel-item", on && "is-selected")}>
+                    <button
+                      type="button"
+                      className="dataset-panel-choice"
+                      aria-pressed={on}
+                      title={x.label}
+                      onClick={() => {
+                        if (value !== tab.id) onChange(tab.id);
+                        onSubChange?.(tab.id, x.id);
+                      }}
+                    >
+                      <x.icon size={16} strokeWidth={1.5} className="dataset-panel-item-icon" />
+                      <span className="dataset-panel-copy"><strong>{x.label}</strong><span>{x.note}</span></span>
+                      {on && <Check size={14} className="dataset-panel-check" aria-hidden="true" />}
+                    </button>
+                  </div>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      );
+    }
     return (
       <div key={tab.id} className={cn("dataset-panel-item", selected && "is-selected")}>
         <button type="button" className="dataset-panel-choice" aria-pressed={Boolean(selected)} onClick={() => choose(tab)} title={tab.full ?? tab.label}>
@@ -137,8 +217,17 @@ export function SourceTabs<T extends string>({
       <nav className="dataset-panel-list" aria-label="Өгөгдлийн багцууд">
         {sections
           ? sections.map((sec) => {
-              const own = matches.filter((t) => t.group === sec.id);
-              if (!own.length) return null;
+              const own = matches.filter((t) => sectionOf(t) === sec.id);
+              /* Цэсгүй бүлэг — дата ирээгүй ("хүлээгдэж буй"); хайлтын үед гарахгүй */
+              if (!own.length)
+                return q || tabs.some((t) => sectionOf(t) === sec.id) ? null : (
+                  <div key={sec.id} className="dataset-panel-section">
+                    <div className="dataset-panel-group is-pending" aria-disabled="true">
+                      <sec.icon size={18} strokeWidth={1.5} className="dataset-panel-item-icon" />
+                      <span className="dataset-panel-copy"><strong>{sec.label}</strong><span>{sec.note}</span></span>
+                    </div>
+                  </div>
+                );
               const open = q ? true : isOpen(sec.id);
               const holds = own.some((t) => t.id === value);
               return (

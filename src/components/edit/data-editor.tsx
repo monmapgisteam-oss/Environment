@@ -1298,6 +1298,7 @@ export function DataEditor({
                 <WellsMap
                   key={`${target.url}-${mapKey}`}
                   cluster={false}
+                  deptLayers={false}
                   {...pointProps}
                   marks={marks}
                   points={points}

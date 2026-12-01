@@ -33,6 +33,8 @@
 import { arcgisJson } from "@/lib/arcgis";
 import { pointOf } from "@/lib/extent";
 import { layerService } from "@/lib/portal-layers";
+import { animalClass } from "@/lib/animal-class";
+import { fetchCalls } from "@/lib/animal-calls";
 
 export const RESCUES_SERVICE = `${layerService("A03_zerleg_amitdiin_burtgel")}/0`;
 
@@ -58,6 +60,8 @@ export type Rescue = {
   /** Зүйлийн монгол нэр — харуулах хэлбэр (эхний үсэг том) */
   species: string;
   latin: string;
+  /** Анги — Хөхтөн · Жигүүртэн · Мөлхөгчид · Шавж · Бусад (`animalClass`) */
+  klass: string;
   /** Ховордлын зэрэг: "Ховор" / "Элбэг" */
   rarity: string;
   year: number;
@@ -74,7 +78,22 @@ export type Rescue = {
   outcomeRaw: string;
   /** Түүнийг бүлэглэсэн ангилал ({@link OUTCOMES}) */
   outcome: string;
+  /**
+   * Эх сурвалж: `A03` — 2019–2026 оны бүртгэл; `form` — нэгдсэн маягтын
+   * амьтны дуудлага ({@link fetchCalls}).
+   */
+  source: "A03" | "form";
+  /** Маягтын дуудлага: эмчилж, асран хамгаалсан байдал */
+  treatment?: string;
+  /** Маягтын дуудлага: бөглөсөн албан хаагч */
+  reporter?: string;
 };
+
+/**
+ * Маягтын бүртгэлийн дугаарын шилжилт — хоёр давхаргын `objectid` 1-ээс
+ * эхэлдэг тул мөргөлдөхгүйн тулд.
+ */
+const FORM_OID = 10_000_000;
 
 /* --------------------------------------------------------------------------
    Шийдвэрлэсэн байдлын бүлэглэлт
@@ -183,7 +202,60 @@ function epoch(v: unknown): number | null {
   return null;
 }
 
+/*
+  ⚠⚠ МАЯГТЫН АМЬТНЫ ДУУДЛАГА ЭНЭ БҮРТГЭЛД НИЙЛНЭ (хэрэглэгч 2026-11-13:
+  "amitan duudlagiin burtgel ene deer orno shuu"). Нэгдсэн маягтын
+  `angilal = 'amitan'`, `turul = 'duudlaga'` бүртгэл `A03`-ийн 720-ийн
+  ард залгагдана — нэг амьтныг аварсан тухай ижил бүртгэл.
+  Талбарын тохирол: зүйл · латин · ховордол (бүс нутгийн, байхгүй бол олон
+  улсын) · огноо · гэмтэл → нөхцөл байдал · шийдвэрлэсэн → шийдвэрлэлт
+  (`classifyOutcome`). Маягтад нас, тоо байхгүй → "Тэмдэглээгүй", хоосон.
+  ⚠ Маягт татагдахгүй бол `A03` ХЭВЭЭР гарна (консолд анхааруулга).
+*/
 export async function fetchRescues(signal?: AbortSignal): Promise<Rescue[]> {
+  const [a03, form] = await Promise.allSettled([fetchA03(signal), fetchFormCalls(signal)]);
+  if (a03.status === "rejected") throw a03.reason;
+  if (form.status === "rejected") {
+    const e = form.reason as Error;
+    if (e?.name === "AbortError") throw e;
+    console.warn("Амьтны дуудлагын маягт татагдсангүй:", e?.message);
+    return a03.value;
+  }
+  return [...a03.value, ...form.value];
+}
+
+async function fetchFormCalls(signal?: AbortSignal): Promise<Rescue[]> {
+  const { records } = await fetchCalls(signal);
+  return records
+    .filter((r) => r.kind === "duudlaga")
+    .map((r) => {
+      const outcomeRaw = r.attrs.am_d_shiidverlesen ?? "";
+      const d = r.date ? new Date(r.date) : null;
+      return {
+        oid: FORM_OID + r.oid,
+        lon: r.lon,
+        lat: r.lat,
+        species: titleCase(r.species) || "Тодорхойгүй",
+        latin: r.latin,
+        /* Маягтын өөрийн "Амьтны анги" давуу ({@link animalClass}) */
+        klass: animalClass(r.species, r.latin, r.angi),
+        rarity: r.redlist || r.attrs.am_d_hovordol_ou || "Тодорхойгүй",
+        year: d ? d.getUTCFullYear() : 0,
+        month: d ? d.getUTCMonth() + 1 : 0,
+        date: r.date,
+        stage: "Тэмдэглээгүй",
+        count: "",
+        situation: r.attrs.am_d_gemtel ?? "",
+        outcomeRaw,
+        outcome: classifyOutcome(outcomeRaw),
+        source: "form" as const,
+        treatment: r.attrs.am_d_emchilgee || undefined,
+        reporter: r.attrs.buglugch_ner || undefined,
+      };
+    });
+}
+
+async function fetchA03(signal?: AbortSignal): Promise<Rescue[]> {
   const out: Rescue[] = [];
 
   for (let offset = 0; ; offset += PAGE) {
@@ -239,6 +311,7 @@ export async function fetchRescues(signal?: AbortSignal): Promise<Rescue[]> {
         lat: at?.lat ?? null,
         species: titleCase(a[F.species]) || "Тодорхойгүй",
         latin: str(a[F.latin]),
+        klass: animalClass(str(a[F.species]), str(a[F.latin])),
         rarity: str(a[F.rarity]) || "Тодорхойгүй",
         year: Number(a[F.year]) || 0,
         /* Сарын тусдаа багана байхгүй — огнооноос. UTC-гаар уншина:
@@ -251,6 +324,7 @@ export async function fetchRescues(signal?: AbortSignal): Promise<Rescue[]> {
         situation: str(a[F.situation]),
         outcomeRaw,
         outcome: classifyOutcome(outcomeRaw),
+        source: "A03",
       });
     }
 

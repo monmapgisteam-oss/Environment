@@ -6,6 +6,7 @@ import {
   CalendarDays,
   CalendarRange,
   HeartPulse,
+  Layers,
   Loader2,
   MousePointerClick,
   PawPrint,
@@ -26,6 +27,7 @@ import { speciesIconSvg } from "@/lib/species-icons";
 import { speciesPhoto } from "@/lib/species-photos";
 import { cn } from "@/lib/utils";
 import { SheetBars, SheetSection, SheetStats, catMeta } from "./sheet";
+import { ClassGroups, classOrder } from "./class-groups";
 import { MapLegend } from "./map-legend";
 import { FIREFLY } from "@/components/wells/colors";
 
@@ -41,7 +43,7 @@ const PointMap = dynamic(
   },
 );
 
-type Skip = "species" | "rarity" | "outcome" | "stage" | "year" | "month";
+type Skip = "group" | "klass" | "species" | "rarity" | "outcome" | "stage" | "year" | "month";
 
 /**
  * Авран хамгаалсан амьтдын бүртгэл 2019–2026.
@@ -57,6 +59,8 @@ export function RescuesDashboard() {
   const [rows, setRows] = React.useState<Rescue[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
+  /** Анги — Хөхтөн · Жигүүртэн · Мөлхөгчид · Шавж (зүйлийн жагсаалтын бүлэг) */
+  const [klass, setKlass] = React.useState<string | null>(null);
   const [species, setSpecies] = React.useState<string | null>(null);
   const [rarity, setRarity] = React.useState<string | null>(null);
   const [outcome, setOutcome] = React.useState<string | null>(null);
@@ -110,7 +114,7 @@ export function RescuesDashboard() {
       const key = `${r.species}|${r.latin}`;
       let mark = cache.get(key);
       if (!mark) {
-        mark = speciesPhoto(r.species, r.latin) ?? speciesIconSvg(r.species);
+        mark = speciesPhoto(r.species, r.latin) ?? speciesIconSvg(r.species, r.klass);
         cache.set(key, mark);
       }
       out[r.oid] = mark;
@@ -133,7 +137,10 @@ export function RescuesDashboard() {
       let k = 0;
       for (let i = 0; i < rows.length; i++) {
         const r = rows[i];
-        if (skip !== "species" && species && r.species !== species) continue;
+        /* "group" — зүйлийн бүлэглэсэн жагсаалт: анги, зүйл хоёуланг алгасна */
+        const free = (k: Skip) => skip === k || (skip === "group" && (k === "klass" || k === "species"));
+        if (!free("klass") && klass && r.klass !== klass) continue;
+        if (!free("species") && species && r.species !== species) continue;
         if (skip !== "rarity" && rarity && r.rarity !== rarity) continue;
         if (skip !== "outcome" && outcome && r.outcome !== outcome) continue;
         if (skip !== "stage" && stage && r.stage !== stage) continue;
@@ -143,7 +150,7 @@ export function RescuesDashboard() {
       }
       return out.subarray(0, k);
     },
-    [rows, species, rarity, outcome, stage, range, month],
+    [rows, klass, species, rarity, outcome, stage, range, month],
   );
 
   /*
@@ -253,6 +260,19 @@ export function RescuesDashboard() {
   );
 
   const speciesData = React.useMemo(() => tally((r) => r.species, "species"), [tally]);
+  /* Бүлэглэсэн жагсаалт — зүйл, анги сонгоход бусад нь алга болохгүй */
+  const groupSpecies = React.useMemo(() => tally((r) => r.species, "group"), [tally]);
+  /* Ангийн цэс — дараалал тогтмол (Хөхтөн → … → Бусад), тоогоор биш */
+  const menuClass = React.useMemo(
+    () => classOrder(tally((r) => r.klass, "klass", false)),
+    [tally],
+  );
+  /** Зүйл → анги (жагсаалтыг бүлэглэхэд) */
+  const classOf = React.useMemo(() => {
+    const m = new Map<string, string>();
+    for (const r of rows ?? []) if (!m.has(r.species)) m.set(r.species, r.klass);
+    return m;
+  }, [rows]);
   const rarityData = React.useMemo(() => tally((r) => r.rarity, "rarity"), [tally]);
   const outcomeData = React.useMemo(() => tally((r) => r.outcome, "outcome"), [tally]);
   /* Цэс сонголтоор хумигдахгүй — өөр утга руу шилжих зам */
@@ -313,7 +333,7 @@ export function RescuesDashboard() {
     /* ЯМАР Ч шүүлтүүр тавихад тэр сонголт руугаа ойртоно */
     const ranged =
       span != null && range != null && (range[0] !== span[0] || range[1] !== span[1]);
-    if (!rows || (!stage && !species && !rarity && !outcome && !month && !ranged))
+    if (!rows || (!stage && !klass && !species && !rarity && !outcome && !month && !ranged))
       return null;
     const idx = selectBase();
     if (idx.length === 0) return null;
@@ -325,7 +345,7 @@ export function RescuesDashboard() {
       if (r.lon != null && r.lat != null) b.add(r.lon, r.lat);
     }
     return b.get();
-  }, [rows, selectBase, stage, species, rarity, outcome, month, range, span]);
+  }, [rows, selectBase, stage, klass, species, rarity, outcome, month, range, span]);
 
   /** Хулгана дагасан хөвөгч тайлбар — байрлалыг өөрөө удирдана */
   const tip = useMapTip();
@@ -364,6 +384,7 @@ export function RescuesDashboard() {
   const singleYear = range && range[0] === range[1] ? String(range[0]) : null;
 
   const activeCount =
+    (klass ? 1 : 0) +
     (species ? 1 : 0) +
     (rarity ? 1 : 0) +
     (outcome ? 1 : 0) +
@@ -373,11 +394,18 @@ export function RescuesDashboard() {
     (extentOn ? 1 : 0) +
     (sel != null ? 1 : 0);
 
+  /** Анги сонгоход өөр ангийн зүйлийн сонголт цуцлагдана */
+  function pickClass(k: string | null) {
+    setKlass(k);
+    if (k && species && classOf.get(species) !== k) setSpecies(null);
+  }
+
   function clearRange() {
     setRange(span);
   }
 
   function reset() {
+    setKlass(null);
     setSpecies(null);
     setRarity(null);
     setOutcome(null);
@@ -432,6 +460,17 @@ export function RescuesDashboard() {
             value={range}
             onChange={setRange}
           />
+        </FilterMenu>
+
+        <FilterMenu
+          label="Анги"
+          icon={Layers}
+          value={klass}
+          active={Boolean(klass)}
+          onClear={() => setKlass(null)}
+          width={200}
+        >
+          <PickList items={menuClass} selected={klass} onPick={pickClass} />
         </FilterMenu>
 
         <FilterMenu
@@ -524,12 +563,12 @@ export function RescuesDashboard() {
               className="min-h-[130px] flex-1 xl:w-(--col-l) xl:flex-none"
               bodyClassName="min-h-0 flex-1 overflow-y-auto"
             >
-              <SheetBars
-                data={speciesData}
-                measure="Бүртгэлийн тоо"
+              <ClassGroups
+                species={groupSpecies}
+                classOf={classOf}
+                klass={klass}
                 selected={species}
-                onSelect={setSpecies}
-                rows={Infinity}
+                onSpecies={setSpecies}
               />
             </SheetSection>
 
@@ -672,6 +711,9 @@ export function RescuesDashboard() {
                           {detail.situation ? (
                             <Field k="Нөхцөл байдал" v={detail.situation} />
                           ) : null}
+                          {detail.treatment ? (
+                            <Field k="Эмчилж, асран хамгаалсан" v={detail.treatment} />
+                          ) : null}
                           {/*
                             Бүлэглэсэн ангилал БА эх бичвэр хоёулаа. Ангилал нь
                             зөвхөн харуулах давхарга — бүртгэсэн үгийг нуухгүй.
@@ -682,6 +724,9 @@ export function RescuesDashboard() {
                               k="Бүртгэсэн"
                               v={<span className="text-ink-2">{detail.outcomeRaw}</span>}
                             />
+                          ) : null}
+                          {detail.reporter ? (
+                            <Field k="Бөглөсөн албан хаагч" v={detail.reporter} />
                           ) : null}
                         </dl>
                       </div>

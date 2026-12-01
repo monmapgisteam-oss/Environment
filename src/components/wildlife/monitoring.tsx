@@ -1,8 +1,8 @@
 "use client";
 
 import dynamic from "next/dynamic";
-import { Loader2, Mountain, PhoneCall, Waves } from "lucide-react";
-import { TabGroups, useStoredTab } from "@/components/ui/source-tabs";
+import { Loader2 } from "lucide-react";
+import type { SurveyId } from "./monitoring-surveys";
 
 /* --------------------------------------------------------------------------
    МОНИТОРИНГ СУДАЛГААНЫ САН
@@ -42,6 +42,14 @@ const SonginoDashboard = dynamic(
   { ssr: false, loading: spinner },
 );
 
+const AnimalCallsDashboard = dynamic(
+  () =>
+    import("@/components/wildlife/animal-calls-dashboard").then(
+      (m) => m.AnimalCallsDashboard,
+    ),
+  { ssr: false, loading: spinner },
+);
+
 const BeaverDashboard = dynamic(
   () =>
     import("@/components/wildlife/beaver-dashboard").then(
@@ -50,64 +58,9 @@ const BeaverDashboard = dynamic(
   { ssr: false, loading: spinner },
 );
 
-/*
-  ⚠ ЖАГСААЛТАД ДАТА ИРЭЭГҮЙ СУДАЛГАА Ч ОРНО (хэрэглэгчийн шийдвэр,
-  2026-09-17: "Амьтны дуудлага, мониторинг судалгаа гээд дотор нь
-  хоосон цэс нэмээрэй. Дараа нь датаг нь өгөе").
 
-  Хоосон гишүүн нь `source` талбаргүй байна — сонгоход `.hatch`
-  тасархай блок гарч "Мэдээлэл хүлээгдэж байна" гэж хэлнэ.
-
-  ⚠ Тайлбарт ЗОХИОМОЛ ТОО БИЧИХГҮЙ: эх сурвалж ирээгүй тул бичлэгийн
-  тоо, хамрах хугацаа МЭДЭГДЭХГҮЙ. Таамаглаж бичвэл бодит гэж
-  эндүүрэгдэнэ — платформын "зохиомол дата хэрэглэхгүй" дүрэм.
-*/
-const SURVEYS = [
-  {
-    id: "songino",
-    label: "Сонгинохайрхан уулын судалгаа",
-    note: "200 цэг · хээрийн судалгаа",
-    icon: Mountain,
-  },
-  {
-    id: "minj",
-    label: "Минжний судалгаа",
-    note: "424 км маршрут · 120 ажиглалт",
-    icon: Waves,
-  },
-  {
-    /*
-      ⚠ НЭГ ЦЭС, хоёр биш (хэрэглэгчийн залруулга, 2026-09-17: "2
-      тусдаа биш 1 нэр шүү"). Нэр нь хоёр хэсгээс тогтдог ч НЭГ
-      бүртгэл: амьтны дуудлага, мониторинг судалгаа хоёр нь нэг эх
-      сурвалжид хамт ирнэ.
-
-      ⚠ Урьд нь Survey123 маягтын самбар байсан бөгөөд 2026-09-16-нд
-      кодоос устгагдсан (`wildlife/dashboard.tsx`, `lib/wildlife.ts`).
-      Шинэ эх сурвалж ирэхэд git түүхээс сэргээж болно — ГЭХДЭЭ
-      талбарын жагсаалтыг ТОКЕНООР шалгасны дараа: `A01` дээр "нэр нь
-      ижил байх" гэсэн таамаг бүрэн буруу гарч байсан.
-    */
-    id: "duudlaga",
-    label: "Амьтны дуудлага, мониторинг судалгаа",
-    note: "Эх сурвалж хүлээгдэж байна",
-    icon: PhoneCall,
-  },
-] as const;
-
-type SurveyId = (typeof SURVEYS)[number]["id"];
-
-const IDS = SURVEYS.map((s) => s.id);
-
-export function MonitoringWorkspace() {
-  /* Сонголт хадгалагдана — санд буцаж ирэхэд сүүлд үзсэн судалгаа
-     нээгдэнэ. Табын сонголттой ижил зарчим */
-  const [survey, pick] = useStoredTab<SurveyId>(
-    "wildlife.monitoring",
-    IDS,
-    "songino",
-  );
-
+/** Сонголт нь хажуугийн "Өгөгдлийн багц"-аас (`workspace.tsx`) */
+export function MonitoringWorkspace({ survey }: { survey: SurveyId }) {
   return (
     /*
       ⚠ ҮНДЭС нь `h-full`, `flex-1` БИШ (2026-09-22, хэрэглэгч: "дэлгэцэнд нь
@@ -118,12 +71,6 @@ export function MonitoringWorkspace() {
       үндэс `h-full` — энэ сан тэдний оронд суудаг тул ижил байх ёстой.
     */
     <div className="flex h-full min-h-0 flex-col gap-2.5">
-      <TabGroups
-        groups={SURVEYS}
-        value={survey}
-        onChange={pick}
-        label="Судалгаа"
-      />
 
       {/*
         ⚠ `key` нь ЗААВАЛ: хоёр салаа нь өөр бүрэлдэхүүн ч React нь
@@ -137,6 +84,8 @@ export function MonitoringWorkspace() {
           /* Өөрийн самбар (2026-10-23) — бусад амьтны цэс шиг NBAHH-ын
              хуудас хэлбэр ({@link SonginoDashboard}) */
           <SonginoDashboard key="songino" />
+        ) : survey === "duudlaga" ? (
+          <AnimalCallsDashboard key="duudlaga" />
         ) : (
           /*
             ЭХ СУРВАЛЖ ИРЭЭГҮЙ. Хоосон төлөв нь дизайны нэг хэсэг:

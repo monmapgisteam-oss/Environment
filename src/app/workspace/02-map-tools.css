@@ -524,6 +524,16 @@
 .dataset-panel-group.is-holding strong {
   color: var(--moss);
 }
+/* Цэсгүй бүлэг — дата хүлээгдэж буй (амьтан ургамлын "Дээд ургамал") */
+.dataset-panel-group.is-pending,
+.dataset-panel-group.is-pending:hover {
+  background: none;
+  cursor: default;
+}
+.dataset-panel-group.is-pending strong,
+.dataset-panel-group.is-pending .dataset-panel-item-icon {
+  color: var(--ink-3);
+}
 .dataset-panel-chevron {
   flex-shrink: 0;
   margin-top: 3px;

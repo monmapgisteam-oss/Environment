@@ -36,6 +36,7 @@ import {
   type Mode,
 } from "@/components/wells/map";
 import { useAccess } from "@/components/auth/access";
+import { toLonLat } from "@/components/wells/map-geometry";
 import { cn, num } from "@/lib/utils";
 
 /*
@@ -97,7 +98,7 @@ const WIDGETS = [
   "esri/symbols/support/symbolUtils",
 ];
 
-type Target = EditTarget & { dept: Department };
+export type Target = EditTarget & { dept: Department };
 type LegendRow = { key: string; title: string; dept: string; color: string; swatches: HTMLElement[] };
 
 /*
@@ -173,7 +174,7 @@ async function metaOf(url: string, signal: AbortSignal): Promise<Meta> {
 }
 
 /** Нэг давхаргыг самбарынх нь хэвээр зурагт угсарна */
-async function mountTarget(
+export async function mountTarget(
   E: Esri,
   view: any,
   group: any,
@@ -286,26 +287,43 @@ async function mountTarget(
   const marks = pp.marks;
   if (isPoint && (marks || pp.pulse)) {
     const { lon, lat, oid } = data.points;
-    const wraps: HTMLElement[] = [];
-    for (let i = 0; i < oid.length && wraps.length < MARKER_CAP; i++) {
-      const id = oid[i];
-      const mark = pp.pulse ? "pulse" : marks?.[id];
-      if (!mark) continue;
-      const el = markerEl(mark, () => onPick(t, id), undefined, pp.pulse ? pp.pulseColor?.(id) : undefined);
-      const wrap = document.createElement("div");
-      wrap.className = "wells-mark";
-      wrap.dataset.lon = String(lon[i]);
-      wrap.dataset.lat = String(lat[i]);
-      wrap.appendChild(el);
-      markHost.appendChild(wrap);
-      wraps.push(wrap);
-    }
-    const show = () => {
+    /*
+      ⚠⚠ ХАРАГДАХ ХҮРЭЭНИЙ ЦЭГҮҮДЭД (хэрэглэгч 2026-12-01, авран хамгаалсан амьтдын
+      давхарга: "symbol iim amitnii zurgaar n hrgddg bolgooroi"). Урьд нь ЭХНИЙ
+      `MARKER_CAP` (250) бүртгэлд л тэмдэглэгээ үүсдэг байсан тул 720-ийн үлдсэн нь
+      зурагтай тэмдэггүй, зөвхөн цэг болж харагдаж байв. Одоо зураг тогтох бүрд
+      хүрээнд орсон цэгүүдийг (250 хүртэл) — самбарын `WellsMap`-тай нэг зарчим;
+      үүсгэсэн тэмдэглэгээ кэшлэгдэнэ.
+    */
+    const made = new Map<number, HTMLElement>();
+    const sync = () => {
       const on = group.visible && group.parent?.visible !== false && !(mode.cluster && mlOf(view.zoom) < mode.clusterMaxZoom);
-      for (const w of wraps) w.hidden = !on;
+      const e = view.extent;
+      const want = new Set<number>();
+      if (on && e) {
+        const [w, so] = toLonLat(e.xmin, e.ymin);
+        const [ea, n] = toLonLat(e.xmax, e.ymax);
+        for (let i = 0; i < oid.length && want.size < MARKER_CAP; i++) {
+          if (lon[i] < w || lon[i] > ea || lat[i] < so || lat[i] > n) continue;
+          const id = oid[i];
+          const mark = pp.pulse ? "pulse" : marks?.[id];
+          if (!mark) continue;
+          want.add(i);
+          if (made.has(i)) continue;
+          const el = markerEl(mark, () => onPick(t, id), undefined, pp.pulse ? pp.pulseColor?.(id) : undefined);
+          const wrap = document.createElement("div");
+          wrap.className = "wells-mark";
+          wrap.dataset.lon = String(lon[i]);
+          wrap.dataset.lat = String(lat[i]);
+          wrap.appendChild(el);
+          markHost.appendChild(wrap);
+          made.set(i, wrap);
+        }
+      }
+      for (const [i, wrap] of made) wrap.hidden = !want.has(i);
+      placeMarks(view, markHost);
     };
-    E.reactive.watch(() => [group.visible, group.parent?.visible, view.zoom], show, { initial: true });
-    placeMarks(view, markHost);
+    E.reactive.watch(() => [group.visible, group.parent?.visible, view.stationary && view.zoom, view.stationary && view.center?.x], sync, { initial: true });
   }
   /* DOM тэмдэглэгээтэй давхарга — тэмдэглэгээний дээж (товшигдохгүй) */
   const markSample: HTMLElement[] = [];

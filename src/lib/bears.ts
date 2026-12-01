@@ -40,6 +40,28 @@ export type BearData = {
 };
 
 /** Байршилтай эсэх — газрын зургийн индекс түүгээр угсрагдана */
+/** Хохиролтой тохиолдлын газрын зургийн ангилал (хэрэглэгч 2026-12-01: "zugr l gemtsen") */
+export const HARMED = "Гэмтсэн";
+
+/*
+  ХОХИРОЛ БАЙГАА ЭСЭХ. Талбар хоосон биш байх нь ХАНГАЛТГҮЙ — маягтад
+  "байхгүй", "үгүй" гэж бичсэн тохиолдол бий (хэрэглэгч 2026-12-01, Налайх
+  1-р хороо, "Олоогүй" тохиолдол "Гэмтсэн" гэж гарч байв). Самбар
+  (`bear-dashboard.tsx`) ба засварлагч, мэдээллийн сангийн зураг (`looks.ts`)
+  хоёулаа энэ НЭГ функцийг хэрэглэнэ.
+*/
+const NO_HARM = /^(байхгүй|байхгуй|үгүй|угуй|хохиролгүй|алга|-+|—|0|нет|no|none)$/i;
+/* "хохирол учраагүй", "хохирол байхгүй ээ" — БОГИНО бичвэр үгүйсгэлээр төгссөн */
+const NO_HARM_END = /(байхгүй|байхгуй|үгүй|угуй|учраагүй|учруулаагүй|гараагүй|хохиролгүй)(\s*(ээ|байна|байсан))?$/i;
+export function hasHarm(v: unknown): boolean {
+  const t = typeof v === "string" ? v.replace(/\s+/g, " ").trim().replace(/[.!]+$/, "").trim() : "";
+  if (!t || NO_HARM.test(t)) return false;
+  return !(t.length <= 30 && NO_HARM_END.test(t));
+}
+
+/** Хуучин "Гэмтсэн, хөнөөсөн" баталгаажилтыг шинэ нэрээр */
+export const harmLabel = (status: string) => (/гэмтс|хөнөөс/i.test(status) ? HARMED : status);
+
 export const located = (r: BearCase): r is BearCase & { lon: number; lat: number } =>
   r.lon != null && r.lat != null;
 
