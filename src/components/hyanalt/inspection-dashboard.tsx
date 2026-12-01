@@ -172,12 +172,11 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
             <ChartCard title="Зөрчил, арга хэмжээ" count={violationRows.length}>
               <PieChart data={countBy(violationRows, violationState)} size={100} colorOf={(item) => VIOLATION_TONE[item.key] ?? "var(--line-2)"} outlined shares={false} />
             </ChartCard>
-            <ChartCard title="Шалгалтын төрлөөр">
-              <RowChart data={countBy(searched.filter((record) => (!district || record.district === district) && (filter === "all" || (filter === "resolved" ? record.resolved : record.kind === filter))), (record) => String(record.row[record.prefix + "turul"] || "Бүртгээгүй"))} selected={checkType || null} onSelect={(value) => { setCheckType(value ?? ""); setSelectedId(null); }} dense clamp />
-            </ChartCard>
-            <ChartCard title="Бөглөгчийн албан тушаал">
-              <RowChart {...pickChart("position")} dense />
-            </ChartCard>
+            {/* "Үйл ажиллагааны чиглэл"-ийн АРД бөглөсөн хүний нэр (хэрэглэгч 2026-12-01) — мөр дарахад тэр хүнээр шүүнэ; баруунаас зүүн тийш зөөгдсөн (мөн өдөр) */}
+            <SwitchCard fill views={[
+              { title: "Үйл ажиллагааны чиглэл", body: <RowChart data={countBy(filtered, (record) => String(record.row[record.prefix + "chiglel"] || "Бүртгээгүй"))} dense /> },
+              { title: "Байгаль хамгаалагчаар", body: <RowChart {...pickChart("officer")} dense clamp /> },
+            ]} />
           </aside>}
           <section className={styles.centerColumn} aria-label="Хяналт шалгалтын газрын зураг">
             <div className={styles.stats}>
@@ -213,10 +212,10 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
                 <ChartCard title="Дүүргээр" count={filtered.length}>
                   <RowChart data={countBy(searched.filter(matchesType), (record) => record.district)} selected={district || null} onSelect={(value) => { setDistrict(value ?? ""); setSelectedId(null); }} inline />
                 </ChartCard>
-                {/* "Үйл ажиллагааны чиглэл"-ийн АРД бөглөсөн хүний нэр (хэрэглэгч 2026-12-01) — мөр дарахад тэр хүнээр шүүнэ */}
+                {/* "Шалгалтын төрлөөр" ба "Албан тушаал" давхарласан (хэрэглэгч 2026-12-01; зүүнээс баруун тийш зөөгдсөн) */}
                 <SwitchCard fill views={[
-                  { title: "Үйл ажиллагааны чиглэл", body: <RowChart data={countBy(filtered, (record) => String(record.row[record.prefix + "chiglel"] || "Бүртгээгүй"))} dense /> },
-                  { title: "Байгаль хамгаалагчаар", body: <RowChart {...pickChart("officer")} dense clamp /> },
+                  { title: "Шалгалтын төрлөөр", body: <RowChart data={countBy(searched.filter((record) => (!district || record.district === district) && (filter === "all" || (filter === "resolved" ? record.resolved : record.kind === filter))), (record) => String(record.row[record.prefix + "turul"] || "Бүртгээгүй"))} selected={checkType || null} onSelect={(value) => { setCheckType(value ?? ""); setSelectedId(null); }} dense clamp /> },
+                  { title: "Албан тушаал", body: <RowChart {...pickChart("position")} dense /> },
                 ]} />
               </>}
             </>}
