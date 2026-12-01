@@ -98,134 +98,198 @@
   scrollbar-width: thin;
 }
 
+/*
+  Цаас — Word маягтын (`ХХ/hynaltiin huudas/01.1.4 ….docx`) хэмжээ, 96 dpi (twip ÷ 15 = px):
+  A4 11920 × 16840 twip, зах дээд 920 · зүүн 1417 · баруун 566 · доод 617; Arial 9pt (12px).
+  ⚠ ЦААС ГОРИМООС ҮЛ ХАМААРНА — харанхуйд ч цагаан цаас, хар бичвэр (Word-той ижил; хэрэглэгч
+  2026-12-01: "yg oruul"). Хүснэгтийн өнгө Word-ийн `w:shd` (FAD3B4 · D5E2BB · C5DFB3 · C5D9F0 · E1EED9).
+*/
 .sheet {
-  max-width: 1040px;
+  position: relative;
+  width: 795px;
+  min-height: 1123px;
   margin: 0 auto;
-  padding: 28px 36px 40px;
-  border: 1px solid var(--line);
-  border-radius: 2px;
-  background: var(--paper-2);
-  color: var(--ink-2);
-  overflow-wrap: anywhere;
+  padding: 61px 38px 41px 94px;
+  border: 1px solid var(--line-2);
+  background: #fff;
+  color: #000;
+  font-family: Arial, "Liberation Sans", Helvetica, sans-serif;
+  font-size: 12px;
+  line-height: 1.15;
+  overflow-wrap: break-word;
 }
 
 .order {
-  margin-left: auto;
-  max-width: 320px;
-  color: var(--ink-3);
-  font-size: 11px;
-  line-height: 1.7;
+  padding: 6px 13px 0 0;
   text-align: right;
 }
 
+.logo {
+  position: absolute;
+  top: 115px;
+  left: 146px;
+  width: 66px;
+  height: 130px;
+}
+
 .head {
-  margin: 22px auto 22px;
+  min-height: 146px;
+  margin: 0 124px 0 241px;
+  padding-top: 32px;
+  font-weight: 700;
   text-align: center;
+  text-transform: uppercase;
 }
 
 .head h2 {
-  margin: 0 auto;
-  max-width: 720px;
-  color: var(--ink);
-  font-size: 15px;
-  font-weight: 600;
-  line-height: 1.6;
-  text-transform: uppercase;
-  text-wrap: balance;
+  margin: 0;
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
 }
 
 .subtitle {
-  margin-top: 6px;
-  color: var(--ink);
-  font-size: 14px;
-  font-weight: 600;
-  letter-spacing: 0.06em;
+  margin: 0;
+  line-height: 1.2;
 }
 
 .fields {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px 32px;
-  margin-bottom: 26px;
-  padding-bottom: 22px;
-  border-bottom: 1px solid var(--line-2);
+  grid-template-columns: 336px 1fr;
+  padding-left: 6px;
 }
 
-.field {
+.fields dl {
+  margin: 0;
+}
+
+.fields dl > div {
   display: flex;
-  align-items: flex-end;
-  gap: 8px;
-  font-size: 12px;
+  gap: 4px;
+  min-height: 14px;
 }
 
-.field dt {
+.fields dt {
   flex-shrink: 0;
-  color: var(--ink-2);
 }
 
-.field dd {
-  min-width: 40px;
-  flex: 1;
-  height: 1.2em;
-  border-bottom: 1px dotted var(--line-2);
+.fields dd {
+  min-width: 0;
+  margin: 0;
+  font-weight: 700;
+}
+
+.dots {
+  font-weight: 400;
+}
+
+.boxes {
+  display: grid;
+  /* Word: бүлгийн бичвэр 100.6 · 347 · 556px, хайрцаг 269 · 476 · 652px (хуудасны зүүн ирмэгээс) —
+     хайрцаг ба дараагийн бүлгийн бичвэрийн хооронд ~19px */
+  grid-template-columns: 246px 209px 1fr;
+  align-items: center;
+  margin-top: 24px;
+  padding-left: 6px;
+}
+
+.boxGroup {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.boxRow {
+  display: grid;
+  grid-template-columns: 168px 46px;
+  align-items: center;
+  min-height: 30px;
+}
+
+.boxGroup:nth-child(2) .boxRow { grid-template-columns: 129px 46px; }
+.boxGroup:nth-child(3) .boxRow { grid-template-columns: 96px 46px; }
+
+.box {
+  display: flex;
+  /* Word-д 59 × 38px — хэрэглэгч 2026-12-01: "jaahan jijgeruul" */
+  height: 28px;
+  align-items: center;
+  justify-content: center;
+  border: 1px solid #d4d4d4;
+  background: linear-gradient(#fdfdfd, #dcdcdc);
+  box-shadow: 1px 2px 3px rgb(0 0 0 / 0.3);
+  font-weight: 700;
+  font-size: 11px;
+  text-align: center;
 }
 
 .part {
-  margin: 0 0 12px;
-  color: var(--ink);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
+  margin: 38px 0 22px;
+  font-size: 12px;
+  font-weight: 700;
   text-align: center;
   text-transform: uppercase;
 }
 
 .tableWrap {
-  overflow-x: auto;
+  margin-left: 6px;
 }
 
 .table {
-  width: 100%;
-  min-width: 760px;
+  width: 652.5px;
   border-collapse: collapse;
   table-layout: fixed;
-  font-size: 12px;
-  line-height: 1.5;
 }
 
 .table th,
 .table td {
-  padding: 6px 8px;
-  border: 1px solid var(--line-2);
+  padding: 1px 4px 2px;
+  border: 1px solid #000;
   vertical-align: top;
 }
 
 .table thead th {
-  background: var(--paper-3);
-  color: var(--ink);
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.35;
+  background: #fad3b4;
+  font-weight: 400;
   text-align: center;
   vertical-align: middle;
   overflow-wrap: normal;
-  hyphens: manual;
+}
+
+.table thead .qHead {
+  background: #d5e2bb;
+}
+
+.table thead .top {
+  vertical-align: top;
+  padding-top: 12px;
+}
+
+.headRow th {
+  height: 31px;
+}
+
+.rotRow th {
+  height: 93px;
+  padding: 2px 0;
+}
+
+.rot {
+  display: inline-block;
+  writing-mode: vertical-rl;
+  transform: rotate(180deg);
+  line-height: 1.15;
+  text-align: left;
 }
 
 .table thead .colNo th {
-  padding: 2px 6px;
-  color: var(--ink-3);
-  font-size: 10px;
-  font-weight: 500;
+  height: 15px;
+  padding: 0 4px;
 }
 
-.law {
-  color: var(--ink-3);
-  font-size: 11px;
-}
-
+.law,
 .question {
-  color: var(--ink);
+  text-align: justify;
 }
 
 .center {
@@ -233,91 +297,91 @@
   white-space: nowrap;
 }
 
-.blank {
-  background: color-mix(in oklab, var(--paper) 35%, transparent);
+.centerText {
+  text-align: center;
+}
+
+.leadRow td:nth-child(n + 4) {
+  background: #fad3b4;
 }
 
 .section td {
-  background: color-mix(in oklab, var(--tone) 8%, var(--paper-3));
-  color: var(--ink);
-  font-weight: 600;
+  background: #c5dfb3;
+  font-weight: 700;
+  vertical-align: bottom;
 }
 
 .total td {
-  background: var(--paper-3);
-  color: var(--ink);
-  font-weight: 600;
-  text-transform: uppercase;
+  font-weight: 700;
 }
 
-.measure {
+.total td:nth-child(-n + 3) {
+  background: #c5d9f0;
+}
+
+.total td:first-child {
+  text-align: center;
+}
+
+.tail {
+  margin-top: -1px;
+}
+
+.measure td {
   height: 44px;
-  color: var(--ink-2);
+  font-weight: 700;
 }
 
-.sign {
-  margin-top: 28px;
+.signHead td {
+  height: 14px;
+  background: #e1eed9;
+  font-weight: 700;
 }
 
-.signers {
-  display: grid;
-  grid-template-columns: repeat(var(--n, 3), minmax(0, 1fr));
-  gap: 0;
-  border: 1px solid var(--line-2);
+.signTitle td {
+  height: 41px;
+  font-style: italic;
 }
 
-.signer + .signer {
-  border-left: 1px solid var(--line-2);
+.signGap td {
+  height: 14px;
 }
 
-.signer {
-  padding: 10px 12px 12px;
-  font-size: 11.5px;
-}
-
-.signTitle {
-  min-height: 3em;
-  color: var(--ink);
-  font-weight: 500;
-  line-height: 1.45;
-}
-
-.signLine {
-  margin-top: 26px;
-  padding-top: 4px;
-  border-top: 1px dotted var(--line-2);
-  color: var(--ink-3);
-  font-size: 10.5px;
+.signLine td {
+  height: 14px;
+  font-style: italic;
   text-align: center;
 }
 
 .note {
-  margin-top: 20px;
-  color: var(--ink-2);
-  font-size: 12px;
+  margin: 16px 0 0 6px;
 }
 
 .highlight {
   padding: 1px 0;
-  border-radius: 2px;
-  background: color-mix(in oklab, var(--tone) 24%, transparent);
-  color: var(--ink);
+  background: #fff176;
+  color: #000;
+}
+
+/* Маягтад асуултгүй хуудас (`pending`) — платформын `.hatch`-ийн цаасан хувилбар (горимоос үл хамаарна) */
+.pending {
+  margin-left: 6px;
+  padding: 48px 0;
+  border: 1px dashed #9e9e9e;
+  background: repeating-linear-gradient(-45deg, transparent 0 6px, rgb(0 0 0 / 0.04) 6px 7px);
+  color: #555;
+  text-align: center;
 }
 
 .empty {
   padding: 40px 0;
-  color: var(--ink-3);
-  font-size: 12px;
+  color: #555;
   text-align: center;
 }
 
 @media (max-width: 720px) {
   .body { padding: 10px; }
-  .sheet { padding: 18px 14px 26px; }
-  .fields { grid-template-columns: 1fr; }
   .search { width: 100%; }
-  .signers { grid-template-columns: 1fr; }
-  .signer + .signer { border-left: 0; border-top: 1px solid var(--line-2); }
 }
 
 /* ---------- Томруулалт ---------- */
@@ -394,7 +458,7 @@
 }
 
 .editing {
-  border-color: color-mix(in oklab, var(--tone) 40%, var(--line));
+  outline: 2px solid color-mix(in oklab, var(--tone) 55%, transparent);
 }
 
 .input {
@@ -402,18 +466,18 @@
   width: 100%;
   min-height: 1.6em;
   padding: 3px 5px;
-  border: 1px solid var(--line-2);
+  border: 1px solid #9e9e9e;
   border-radius: 2px;
-  background: var(--paper);
-  color: var(--ink);
+  background: #fff;
+  color: #000;
   font: inherit;
-  line-height: 1.45;
+  line-height: 1.3;
   resize: vertical;
   field-sizing: content;
 }
 
 .input:focus {
-  border-color: var(--tone);
+  border-color: #2e7f8b;
   outline: none;
 }
 
@@ -422,23 +486,25 @@
 }
 
 .head .input {
-  max-width: 720px;
   margin: 0 auto;
-  font-size: 14px;
+  font-size: 12px;
+  font-weight: 700;
   text-align: center;
   text-transform: uppercase;
 }
 
 .score {
-  width: 56px;
+  width: 100%;
+  min-width: 0;
   margin: 0 auto;
+  padding: 2px 1px;
   text-align: center;
   resize: none;
 }
 
 .warn {
-  border-color: var(--ochre);
-  box-shadow: 0 0 0 1px var(--ochre);
+  border-color: #d39b35;
+  box-shadow: 0 0 0 1px #d39b35;
 }
 
 /* ---------- Хуудас сонгох, бөглөсөн хуудас ---------- */
@@ -553,30 +619,60 @@
   flex: 1;
 }
 
-.field .value {
-  height: auto;
-  border-bottom: 1px solid var(--line-2);
-  color: var(--ink);
-  font-weight: 500;
-}
-
+/* Бөглөсөн хуудас — цаасан дээр тул тогтмол өнгө */
 .got {
-  color: var(--ink);
-  font-size: 11.5px;
+  font-size: 10px;
   text-align: center;
-  white-space: nowrap;
 }
 
 .unmet {
-  color: var(--clay);
-  font-weight: 600;
+  color: #c00000;
+  font-weight: 700;
 }
 
 .muted {
-  color: var(--ink-3);
+  color: #666;
   font-weight: 400;
 }
 
 .unmetRow > td:first-child {
-  box-shadow: inset 2px 0 0 var(--clay);
+  box-shadow: inset 2px 0 0 #c00000;
+}
+
+/* ---------- PDF татах (`printSheet` — iframe-д зөвхөн цаас) ----------
+   Word-ийн зах: дээд 920 · зүүн 1417 · баруун 566 · доод 617 twip. Цаасны дотоод зай тэгтэй тул лого
+   хуудасны биш агуулгын ирмэгээс (146 − 94, 115 − 61 px). */
+.printBody {
+  margin: 0;
+  background: #fff;
+}
+
+@media print {
+  @page {
+    size: A4;
+    margin: 16mm 10mm 11mm 25mm;
+  }
+
+  .printBody .sheet {
+    width: auto;
+    min-height: 0;
+    padding: 0;
+    border: 0;
+    outline: 0;
+  }
+
+  .printBody .logo {
+    top: 54px;
+    left: 52px;
+  }
+
+  .printBody .table tr {
+    break-inside: avoid;
+  }
+
+  .printBody .sheet,
+  .printBody .sheet * {
+    -webkit-print-color-adjust: exact;
+    print-color-adjust: exact;
+  }
 }

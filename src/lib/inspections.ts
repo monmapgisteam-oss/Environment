@@ -21,7 +21,9 @@ export function inspectionValue(field: LayerField, value: unknown): string {
 
 export function inspectionRecord(id: number, row: Row) {
   const type = inspectionText(row.turul);
-  const kind = /^(zurchil|Зөрчил)$/i.test(type) ? "violation" : /^(hyanalt_shalgalt|Хяналт,? шалгалт)$/i.test(type) ? "inspection" : "other";
+  /* 2026-11-29-ний маягтаас `turul` асуулт (ба "Зөрчил" салаа) хасагдсан — шинэ бүртгэл
+     зөвхөн хяналт шалгалт. Хуучин 26 бүртгэл бүгд `turul`-тай тул хоосон нь шинэ маягтынх. */
+  const kind = /^(zurchil|Зөрчил)$/i.test(type) ? "violation" : !type || /^(hyanalt_shalgalt|Хяналт,? шалгалт)$/i.test(type) ? "inspection" : "other";
   const prefix = kind === "violation" ? "zr_z_" : "zr_hs_";
   const read = (name: string) => inspectionText(row[prefix + name]);
   const title = read("obyekt_ner") || read("etgeed_ner") || read("ner") || `Бүртгэл №${id}`;
@@ -55,7 +57,12 @@ export function inspectionsByOfficer(records: InspectionRecord[]) {
     }
     group.records.push(record);
   }
-  return [...groups.values()];
+  /* Монгол цагаан толгойн дараалал — овгийн үсгээр БИШ, хүний НЭРЭЭР ("Ж.Батхүү" → "Батхүү";
+     хэрэглэгч 2026-12-01); ижил нэртэйг овгийн үсгээр. Нэргүй бүлэг эцэст. */
+  const unnamed = (group: { name: string }) => group.name === "Албан хаагч бүртгээгүй";
+  const given = (name: string) => name.replace(/^[^\s.]{1,3}\.\s*/, "");
+  return [...groups.values()].sort((a, b) => Number(unnamed(a)) - Number(unnamed(b))
+    || given(a.name).localeCompare(given(b.name), "mn") || a.name.localeCompare(b.name, "mn"));
 }
 
 export const INSPECTION_GROUPS = [

@@ -51,10 +51,59 @@ export type Checklist = {
   measures: { label: string; result: string }[];
   signers: { title: string; lines: string[] }[];
   note: string | null;
+  /** Survey-ийн сонголтод бий, маягтад асуулт байхгүй хуудас (`withPending`) — зөвхөн харагдац */
+  pending?: boolean;
 };
 export type ChecklistData = { checklists: Checklist[]; updated?: number; by?: string };
 
 export const SEED = seed as ChecklistData;
+
+/*
+  ⚠ Survey123-ийн `zr_hs_huudas` домэйнд 13 хуудас, маягтад асуулт нь 11-д л бий (2026-12-01-ний байдлаар
+  01.1.3, 01.1.6-д асуулт БАЙХГҮЙ — сонгоход бөглөх зүйл гарахгүй). Хэрэглэгч 2026-12-01: "13-уланг харуулна,
+  асуултгүй нь Мэдээлэл хүлээгдэж байна". Нэр нь домэйны бичиглэлээр, ҮГ ҮСЭГЧЛЭН (01.1.6 маягтад тасарсан —
+  нөхөөгүй). Порталын item-д БИЧИГДЭХГҮЙ — зөвхөн жагсаалт, бүртгэлийн харагдацад нэмэгдэнэ; асуулт нь маягтад
+  орж `build-checklists.py` дахин ажиллавал жинхэнэ хуудас тэднийг орлоно.
+*/
+const PENDING: { key: string; code: string; title: string; after: string }[] = [
+  { key: "h_01_1_3", code: "01.1.3", title: "Аюултай хог хаягдлыг дахин боловсруулах, устгах үйл ажиллагааг шалгах", after: "h_01_1_2" },
+  { key: "h_01_1_6", code: "01.1.6", title: "Дулааны цахилгаан станц, уурын болон усан", after: "h_01_1_5" },
+];
+
+/** Асуултгүй хуудсыг жагсаалтад нэмнэ (байхгүй бол) — `after`-ийн ард, олдохгүй бол эцэст */
+export function withPending(lists: Checklist[]): Checklist[] {
+  const base = lists[0] ?? SEED.checklists[0];
+  const out = [...lists];
+  for (const p of PENDING) {
+    if (out.some((c) => c.key === p.key)) continue;
+    const doc: Checklist = {
+      key: p.key,
+      code: p.code,
+      title: p.title,
+      subtitle: base?.subtitle ?? "ХЯНАЛТЫН ХУУДАС",
+      order: [],
+      fields: base?.fields ?? [],
+      rates: base?.rates ?? [],
+      intro: [],
+      sections: [],
+      total: null,
+      measures: base?.measures ?? [],
+      signers: base?.signers ?? [],
+      note: base?.note ?? null,
+      pending: true,
+    };
+    const at = out.findIndex((c) => c.key === p.after);
+    out.splice(at < 0 ? out.length : at + 1, 0, doc);
+  }
+  /* Дугаарын дарааллаар (01.1.2 → 01.1.6 → 01.2.x → 6.1), дугааргүй нь эцэст эх дарааллаар */
+  const parts = (c: Checklist) => c.code.match(/^\d[\d.]*/)?.[0].split(".").filter(Boolean).map(Number) ?? null;
+  const cmp = (a: number[] | null, b: number[] | null) => {
+    if (!a || !b) return Number(!a) - Number(!b);
+    for (let i = 0; i < Math.max(a.length, b.length); i++) if ((a[i] ?? -1) !== (b[i] ?? -1)) return (a[i] ?? -1) - (b[i] ?? -1);
+    return 0;
+  };
+  return out.map((c, i) => ({ c, i, p: parts(c) })).sort((x, y) => cmp(x.p, y.p) || x.i - y.i).map((x) => x.c);
+}
 
 export type ChecklistSource = {
   data: ChecklistData;

@@ -1,8 +1,10 @@
 "use client";
 
 import * as React from "react";
-import { AlertTriangle, Check, ChevronDown, ClipboardList, Loader2, Minus, Pencil, Plus, Search, X } from "lucide-react";
+import { AlertTriangle, Check, ChevronDown, ClipboardList, Download, Loader2, Minus, Pencil, Plus, Search, X } from "lucide-react";
+import { flushSync } from "react-dom";
 import { logEvent } from "@/lib/audit";
+import { asset } from "@/lib/base-path";
 import {
   loadChecklists,
   saveChecklists,
@@ -13,6 +15,7 @@ import {
   type ChecklistSection,
   type ChecklistSource,
   type Score,
+  withPending,
 } from "@/lib/checklist-store";
 import { inspectionDate, inspectionText } from "@/lib/inspections";
 import type { Row } from "@/lib/portal-layers";
@@ -92,11 +95,30 @@ const HEADER: Record<string, (r: Row) => string> = {
   "Хяналт шалгалт дууссан огноо": (r) => (inspectionText(r.zr_hs_duussan) ? inspectionDate(r.zr_hs_duussan) : ""),
   "Регистрийн дугаар": (r) => inspectionText(r.zr_hs_register),
   "Шаардлага хангасан асуултын тоо": (r) => inspectionText(r.zr_hs_hangasan_too),
-  "Шаардлага хангаагүй нийт оноо": (r) => inspectionText(r.zr_hs_hangaagui_onoo),
+  /* 2026-11-29-ний маягтад `zr_hs_hangaagui_onoo` → `zr_hs_avsan_onoo` (хангаагүй асуултын онооны нийлбэр) */
+  "Шаардлага хангаагүй нийт оноо": (r) => inspectionText(r.zr_hs_avsan_onoo) || inspectionText(r.zr_hs_hangaagui_onoo),
   "Хууль сахин мөрдөлтийн хувь": (r) => pct(r.zr_hs_huuli_huvi),
-  "Эрсдэл үүсэх магадлалын хувь": (r) =>
-    [pct(r.zr_hs_ersdel_huvi), inspectionText(r.zr_hs_ersdel)].filter(Boolean).join(" · "),
+  "Эрсдэл үүсэх магадлалын хувь": (r) => pct(r.zr_hs_ersdel_huvi),
+  "Эрсдэл үүсэх магадлал": (r) => inspectionText(r.zr_hs_ersdel),
 };
+
+/*
+  WORD МАЯГТЫН БАЙРЛАЛ (хэрэглэгч 2026-12-01: "yg ashigladag word … tsaasnii hemjee ungu logo bairshil …
+  buh zuiliig uildeeguigeer yg oruul"). Эх: `ХХ/hynaltiin huudas/01.1.4 ….docx` — 11 хуудсанд НЭГ загвар.
+  Толгой: зүүн баганад тодорхойлох талбар (хоёр цэгтэй), баруун баганад удирдамж, огноо (цэгээр
+  дүүргэсэн мөр), доор нь гурван бүлэг онооны хайрцаг (Word-д сүүдэртэй дөрвөлжин зураг).
+*/
+const FIELDS_LEFT = ["Хяналтын байгууллага", "Шалгуулагч этгээдийн нэр", "Объектын нэр", "Регистрийн дугаар"];
+const FIELDS_RIGHT = ["Удирдамжийн дугаар", "Хяналт шалгалт эхэлсэн огноо", "Хяналт шалгалт дууссан огноо"];
+const BOXES: [string, string][][] = [
+  [["Шаардлага хангасан асуултын тоо:", "Шаардлага хангасан асуултын тоо"], ["Шаардлага хангаагүй нийт оноо", "Шаардлага хангаагүй нийт оноо"]],
+  [["Хууль сахин мөрдөлтийн хувь:", "Хууль сахин мөрдөлтийн хувь"], ["Эрсдэл үүсэх магадлалын хувь", "Эрсдэл үүсэх магадлалын хувь"]],
+  [["Эрсдэл үүсэх магадлал", "Эрсдэл үүсэх магадлал"]],
+];
+/** Хүснэгтийн баганын өргөн, px — Word-ийн `tblGrid` twip ÷ 15 (96 dpi) */
+const COLS = [28.5, 179.5, 236.3, 47.2, 47.2, 47.3, 66.4];
+/** Тушаалын хавсралтын мөр — Word-д зөвхөн 01.1.4-д бичигдсэн, бусад хуудас ижил тушаалынх */
+const ORDER = ["Байгаль орчин, уур амьсгалын өөрчлөлтийн сайдын", "20… оны …сарын ..-ны өдрийн", "…дугаар тушаалын дүгээр хавсралт"];
 
 /* ---------------------------------------------------------------- бие */
 
@@ -162,11 +184,13 @@ type Editor = {
   doc: (p: Partial<Checklist>) => void;
 };
 
-function Rows({ items, q, editor, filled, onPatch }: {
+function Rows({ items, q, editor, filled, lead, onPatch }: {
   items: Item[];
   q: string;
   editor?: Editor;
   filled?: Filled;
+  /** Хэсгийн өмнөх урьдчилсан асуулт — Word-д онооны 4 нүд шаргал (`FAD3B4`) */
+  lead?: boolean;
   onPatch: (i: number, p: Patch) => void;
 }) {
   const rs = spans(items, !q);
@@ -176,7 +200,7 @@ function Rows({ items, q, editor, filled, onPatch }: {
       {items.map((it, i) => {
         const got = filled ? gotOf(it, filled) : null;
         return (
-          <tr key={`${it.no}-${i}`} className={cn(got?.tone === "unmet" && styles.unmetRow)}>
+          <tr key={`${it.no}-${i}`} className={cn(got?.tone === "unmet" && styles.unmetRow, lead && styles.leadRow)}>
             <td className={cn("num", styles.center)}>{it.no}</td>
             {rs[i] > 0 && (
               <td rowSpan={rs[i]} className={styles.law}>
@@ -200,8 +224,8 @@ function Rows({ items, q, editor, filled, onPatch }: {
             <td className={cn("num", styles.center)}>
               {edit ? <ScoreEdit value={it.no_} label={`№ ${it.no} хангаагүй`} onChange={(v) => onPatch(i, (x) => ({ ...x, no_: v }))} /> : scoreText(it.no_)}
             </td>
-            <td className={cn(filled ? styles.got : styles.blank, got?.tone && styles[got.tone], "num")}>{got?.text}</td>
-            <td className={styles.blank} />
+            <td className={cn(styles.got, got?.tone && styles[got.tone], "num")}>{got?.text}</td>
+            <td />
           </tr>
         );
       })}
@@ -220,80 +244,114 @@ function Sheet({ doc, q, editor, filled }: { doc: Checklist; q: string; editor?:
   const sectionSum = doc.sections.reduce((n, s) => n + pts(s.no_), 0);
   const total = filled ? gotSum(allItems(doc), filled) : null;
 
+  /* "Шаардлага хангаагүй нийт оноо" — систем хариултаас ӨӨРӨӨ бодно (= "НИЙТ ОНОО"-ны "Авсан оноо").
+     Survey-ийн `zr_hs_avsan_onoo` давхаргад талбаргүй тул хадгалагддаггүй (хэрэглэгч 2026-12-01: "system shuud bodhoor").
+     Хариулт огт байхгүй бол survey-ийн утга (хуучин `zr_hs_hangaagui_onoo`) руу буцна. */
+  const value = (f: string) => {
+    if (!filled) return "";
+    if (f === "Шаардлага хангаагүй нийт оноо" && total != null) return num(total);
+    return HEADER[f]?.(filled.row) ?? "";
+  };
+
   return (
     <article className={cn(styles.sheet, edit && styles.editing)}>
-      {doc.order.length > 0 && (
-        <div className={styles.order}>
-          {doc.order.map((l) => (
-            <p key={l}>{l}</p>
-          ))}
-        </div>
-      )}
+      <div className={styles.order}>
+        {(doc.order.length ? doc.order : ORDER).map((l) => (
+          <p key={l}>{l}</p>
+        ))}
+      </div>
+
+      {/* eslint-disable-next-line @next/next/no-img-element -- статик экспорт, Word-ийн зураг тэр чигээрээ */}
+      <img src={asset("/checklist/soyombo.png")} alt="" className={styles.logo} />
 
       <header className={styles.head}>
         {edit ? (
           <TextEdit value={doc.title} label="Гарчиг" strong onChange={(v) => editor.doc({ title: v })} />
         ) : (
+          /* "ХЯНАЛТЫН ХУУДАС" гарчгийн ШУУД АРД, нэг урсгалаар (хэрэглэгч 2026-12-01) */
           <h2>
             {/^\d/.test(doc.code) && `№ ${doc.code} `}
-            {doc.title}
+            {doc.title} {doc.subtitle}
           </h2>
         )}
-        <p className={styles.subtitle}>{doc.subtitle}</p>
+        {edit && <p className={styles.subtitle}>{doc.subtitle}</p>}
       </header>
 
-      <dl className={styles.fields}>
-        {[...doc.fields, ...doc.rates].map((f) => {
-          const value = filled ? HEADER[f]?.(filled.row) : "";
-          return (
-            <div key={f} className={styles.field}>
+      <div className={styles.fields}>
+        <dl>
+          {FIELDS_LEFT.map((f) => (
+            <div key={f}>
               <dt>{f}:</dt>
-              {value ? <dd className={styles.value}>{value}</dd> : <dd aria-hidden />}
+              <dd>{value(f)}</dd>
             </div>
-          );
-        })}
-      </dl>
+          ))}
+        </dl>
+        <dl>
+          {FIELDS_RIGHT.map((f) => (
+            <div key={f}>
+              <dt>{f}</dt>
+              <dd>{value(f) || <span className={styles.dots}>{".".repeat(f === "Удирдамжийн дугаар" ? 29 : 13)}</span>}</dd>
+            </div>
+          ))}
+        </dl>
+      </div>
+
+      <div className={styles.boxes}>
+        {BOXES.map((group, gi) => (
+          <div key={gi} className={styles.boxGroup}>
+            {group.map(([label, key]) => (
+              <div key={key} className={styles.boxRow}>
+                <span className={styles.boxLabel}>{label}</span>
+                <span className={styles.box}>{value(key)}</span>
+              </div>
+            ))}
+          </div>
+        ))}
+      </div>
 
       <h3 className={styles.part}>Хяналт шалгалтын асуултууд, үнэлгээ</h3>
 
-      {q && !found ? (
+      {doc.pending ? (
+        <div className={styles.pending}>Мэдээлэл хүлээгдэж байна</div>
+      ) : q && !found ? (
         <p className={styles.empty}>Тохирох асуулт байхгүй</p>
       ) : (
         <div className={styles.tableWrap}>
           <table className={styles.table}>
+            {/* Word-ийн `tblGrid` (twip ÷ 15 = px): 428 · 2693 · 3545 · 708 · 708 · 709 · 996 */}
             <colgroup>
-              <col style={{ width: 40 }} />
-              <col style={{ width: "31%" }} />
-              <col />
-              <col style={{ width: 88 }} />
-              <col style={{ width: 88 }} />
-              <col style={{ width: filled ? 96 : 66 }} />
-              <col style={{ width: 104 }} />
+              {COLS.map((w, i) => (
+                <col key={i} style={{ width: w }} />
+              ))}
             </colgroup>
             <thead>
-              <tr>
+              <tr className={styles.headRow}>
                 <th rowSpan={2}>№</th>
                 <th rowSpan={2}>Хууль тогтоомж, дүрэм, журам, стандартын нэр, зүйл, заалт</th>
-                <th rowSpan={2}>Асуулт</th>
+                <th rowSpan={2} className={styles.qHead}>Асуулт</th>
                 <th colSpan={2}>Батлагдсан оноо</th>
                 <th rowSpan={2}>Авсан оноо</th>
-                <th rowSpan={2}>Гүйцэтгэлийн шалгалт</th>
+                <th rowSpan={2} className={styles.top}>Гүйцэт гэлийн шалгалт</th>
               </tr>
-              <tr>
-                <th>Шаардлага хангасан</th>
-                <th>Шаардлага хангаагүй</th>
+              <tr className={styles.rotRow}>
+                <th>
+                  <span className={styles.rot}>Шаардлага хангасан</span>
+                </th>
+                <th>
+                  <span className={styles.rot}>Шаардлага хангаагүй</span>
+                </th>
               </tr>
               <tr className={styles.colNo}>
                 <th />
                 {[1, 2, 3, 4, 5, 6].map((n) => (
-                  <th key={n} className="num">
+                  <th key={n} className={cn(n === 2 && styles.qHead)}>
                     {n}
                   </th>
                 ))}
               </tr>
             </thead>
             <tbody>
-              <Rows items={intro} q={q} editor={editor} filled={filled} onPatch={(i, p) => editor?.item(null, i, p)} />
+              <Rows items={intro} q={q} editor={editor} filled={filled} lead={doc.sections.length > 0} onPatch={(i, p) => editor?.item(null, i, p)} />
               {sections.map((s) => {
                 const got = filled ? gotSum(s.items, filled) : null;
                 return (
@@ -336,7 +394,7 @@ function Sheet({ doc, q, editor, filled }: { doc: Checklist; q: string; editor?:
               })}
               {doc.total && !q && (
                 <tr className={styles.total}>
-                  <td colSpan={3}>Нийт оноо</td>
+                  <td colSpan={3}>НИЙТ ОНОО</td>
                   <td className={cn("num", styles.center)}>
                     {edit ? (
                       <ScoreEdit value={doc.total.yes} label="Нийт оноо хангасан" onChange={(v) => editor.doc({ total: { ...doc.total!, yes: v } })} />
@@ -361,40 +419,63 @@ function Sheet({ doc, q, editor, filled }: { doc: Checklist; q: string; editor?:
                 </tr>
               )}
             </tbody>
-            {!q && doc.measures.length > 0 && (
-              <tfoot>
+          </table>
+
+          {/* Word-д нэг хүснэгтийн үргэлжлэл, мөрүүд өөр баганын хуваалттай: 4725 | 5061 twip */}
+          {!q && doc.measures.length > 0 && (
+            <table className={cn(styles.table, styles.tail)}>
+              <colgroup>
+                <col style={{ width: 315 }} />
+                <col />
+              </colgroup>
+              <tbody>
                 {doc.measures.map((m) => (
-                  <tr key={m.label}>
-                    <td colSpan={4} className={styles.measure}>
-                      {m.label}:
-                    </td>
-                    <td colSpan={3} className={styles.measure}>
-                      {m.result}:
-                    </td>
+                  <tr key={m.label} className={styles.measure}>
+                    <td>{m.label}:</td>
+                    <td>{m.result}:</td>
                   </tr>
                 ))}
-              </tfoot>
-            )}
-          </table>
-        </div>
-      )}
+              </tbody>
+            </table>
+          )}
 
-      {!q && doc.signers.length > 0 && (
-        <section className={styles.sign}>
-          <h3 className={styles.part}>Баталгаажуулалт</h3>
-          <div className={styles.signers} style={{ "--n": doc.signers.length } as React.CSSProperties}>
-            {doc.signers.map((s, i) => (
-              <div key={i} className={styles.signer}>
-                <p className={styles.signTitle}>{s.title}</p>
-                {s.lines.map((l) => (
-                  <p key={l} className={styles.signLine}>
-                    {l}
-                  </p>
+          {/* Баталгаажуулалт: 3361 | 3304 | 3121 twip */}
+          {!q && doc.signers.length > 0 && (
+            <table className={cn(styles.table, styles.tail, styles.sign)}>
+              <colgroup>
+                <col style={{ width: 224 }} />
+                <col style={{ width: 220 }} />
+                <col />
+              </colgroup>
+              <tbody>
+                <tr className={styles.signHead}>
+                  <td colSpan={doc.signers.length}>БАТАЛГААЖУУЛАЛТ</td>
+                </tr>
+                <tr className={styles.signTitle}>
+                  {doc.signers.map((s, i) => (
+                    <td key={i} className={cn(i > 0 && styles.centerText)}>
+                      {s.title}
+                    </td>
+                  ))}
+                </tr>
+                {[0, 1].map((li) => (
+                  <React.Fragment key={li}>
+                    <tr className={styles.signGap}>
+                      {doc.signers.map((_, i) => (
+                        <td key={i} />
+                      ))}
+                    </tr>
+                    <tr className={styles.signLine}>
+                      {doc.signers.map((s, i) => (
+                        <td key={i}>{s.lines[li] ?? ""}</td>
+                      ))}
+                    </tr>
+                  </React.Fragment>
                 ))}
-              </div>
-            ))}
-          </div>
-        </section>
+              </tbody>
+            </table>
+          )}
+        </div>
       )}
 
       {!q && doc.note && <p className={styles.note}>{doc.note}</p>}
@@ -541,11 +622,11 @@ function ChecklistPicker({ lists, value, onPick, disabled }: { lists: Checklist[
                   }}
                   className={cn(styles.pickerRow, on && styles.pickerRowOn)}
                 >
-                  <span className={cn("num", styles.pickerNo)}>{codeNo(c) || "—"}</span>
+                  <span className={cn("num", styles.pickerNo)}>{codeNo(c)}</span>
                   <span className="min-w-0 flex-1">
                     <span className={styles.pickerTitle}>{titleCase(c.title)}</span>
                     <span className={styles.pickerMeta}>
-                      {num(allItems(c).length)} асуулт{c.total ? ` · ${scoreText(c.total.no)} оноо` : ""}
+                      {c.pending ? "Асуулт бүртгэгдээгүй" : `${num(allItems(c).length)} асуулт${c.total ? ` · ${scoreText(c.total.no)} оноо` : ""}`}
                     </span>
                   </span>
                   {on && <Check size={13} className="mt-0.5 shrink-0 text-(--tone)" aria-hidden />}
@@ -559,17 +640,61 @@ function ChecklistPicker({ lists, value, onPick, disabled }: { lists: Checklist[
   );
 }
 
+/* ---------------------------------------------------------------- PDF татах */
+
+/*
+  ТАТАХ (хэрэглэгч 2026-12-01: "zasah buttoni ard tatah button … pdf tatna harj bga file"). Гуравдагч сангүй:
+  харж буй цаасыг (`article`) далд iframe-д хуудасны бүх стильтэй нь хуулж, хөтчийн хэвлэх цонхыг нээнэ —
+  "Save as PDF"-ээр A4 PDF болно (`@media print`, checklist.module.css). Файлын нэр нь iframe-ийн `title`.
+  Томруулалт (`zoom`) ороохгүй — цаас өөрийн хэмжээгээр.
+*/
+async function printSheet(box: HTMLElement | null, title: string) {
+  const sheet = box?.querySelector("article");
+  if (!sheet) return;
+  const frame = document.createElement("iframe");
+  frame.setAttribute("aria-hidden", "true");
+  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
+  document.body.appendChild(frame);
+  const win = frame.contentWindow;
+  const doc = frame.contentDocument;
+  if (!win || !doc) return frame.remove();
+  const css = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => n.outerHTML).join("");
+  const safe = title.replace(/[<>&"]/g, "");
+  doc.open();
+  doc.write(`<!doctype html><html lang="mn"><head><meta charset="utf-8"><title>${safe}</title>${css}</head><body class="${styles.printBody}">${sheet.outerHTML}</body></html>`);
+  doc.close();
+  await Promise.all([
+    ...[...doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) =>
+      l.sheet ? null : new Promise((r) => { l.addEventListener("load", r); l.addEventListener("error", r); }),
+    ),
+    ...[...doc.images].map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; }))),
+  ]);
+  win.focus();
+  win.print();
+  setTimeout(() => frame.remove(), 1000);
+}
+
+function DownloadButton({ onClick }: { onClick: () => void }) {
+  return (
+    <button type="button" onClick={onClick} className={styles.button} title="PDF болгон хадгалах">
+      <Download size={13} aria-hidden />
+      Татах
+    </button>
+  );
+}
+
 /* ---------------------------------------------------------------- "Хяналтын хуудас" цэс */
 
 export function ChecklistDocument() {
   const { source, setSource, error: loadError } = useChecklists();
-  const lists = source.data.checklists;
+  const lists = React.useMemo(() => withPending(source.data.checklists), [source.data.checklists]);
   const [key, setKey] = React.useState(lists[0]?.key ?? "");
   const [query, setQuery] = React.useState("");
   const [draft, setDraft] = React.useState<Checklist | null>(null);
   const [saving, setSaving] = React.useState(false);
   const [saveError, setSaveError] = React.useState<string | null>(null);
   const zoom = useZoom();
+  const sheetBox = React.useRef<HTMLDivElement>(null);
 
   const saved = lists.find((c) => c.key === key) ?? lists[0];
   const edit = draft !== null;
@@ -584,7 +709,6 @@ export function ChecklistDocument() {
   }
 
   const changes = draft && saved ? diffOf(saved, draft) : [];
-  const count = allItems(doc).length;
 
   const editor: Editor = {
     item: (si, i, p) =>
@@ -613,7 +737,7 @@ export function ChecklistDocument() {
     if (!changes.length) return cancel();
     setSaving(true);
     setSaveError(null);
-    const next: ChecklistData = { ...source.data, checklists: lists.map((c) => (c.key === draft.key ? draft : c)) };
+    const next: ChecklistData = { ...source.data, checklists: source.data.checklists.map((c) => (c.key === draft.key ? draft : c)) };
     try {
       const stored = await saveChecklists(source.owner, next);
       logEvent({
@@ -647,22 +771,11 @@ export function ChecklistDocument() {
             <span className="mt-0.5 block truncate text-[12px] text-ink-2">№ {doc.code}</span>
           )}
         </div>
-        <div className={styles.stats}>
-          <span>
-            <b className="num">{num(doc.sections.length)}</b> хэсэг
-          </span>
-          <span>
-            <b className="num">{num(count)}</b> асуулт
-          </span>
-          {doc.total && (
-            <span>
-              <b className="num">{scoreText(doc.total.no)}</b> нийт оноо
-            </span>
-          )}
-        </div>
-        <ZoomControl {...zoom} />
+        {/* Хэсэг · асуулт · нийт оноогийн тоо ХАСАГДСАН (хэрэглэгч 2026-12-01: "del") — сонгох цэс, цаас өөрөө хэлнэ */}
+        {/* Хайлт → томруулалт (хэрэглэгч 2026-12-01: "2-iin bairiig soli") */}
         {edit ? (
           <div className="flex items-center gap-2">
+            <ZoomControl {...zoom} />
             <span className="text-[11px] text-ink-3">{changes.length ? `${num(changes.length)} өөрчлөлт` : "Өөрчлөлт байхгүй"}</span>
             <button type="button" onClick={cancel} disabled={saving} className={styles.button}>
               <X size={13} aria-hidden />
@@ -684,12 +797,20 @@ export function ChecklistDocument() {
                 </button>
               )}
             </label>
-            {source.canEdit && (
+            <ZoomControl {...zoom} />
+            {source.canEdit && !doc.pending && (
               <button type="button" onClick={start} className={styles.button}>
                 <Pencil size={13} aria-hidden />
                 Засах
               </button>
             )}
+            <DownloadButton
+              onClick={() => {
+                /* хайлтаар шүүсэн бол бүтэн хуудсыг */
+                if (query) flushSync(() => setQuery(""));
+                void printSheet(sheetBox.current, `Хяналтын хуудас ${doc.code}`);
+              }}
+            />
           </>
         )}
       </div>
@@ -702,7 +823,7 @@ export function ChecklistDocument() {
       )}
 
       <div className={styles.body}>
-        <div style={{ zoom: zoom.zoom }}>
+        <div ref={sheetBox} style={{ zoom: zoom.zoom }}>
           <Sheet doc={doc} q={edit ? "" : query.trim()} editor={edit ? editor : undefined} />
         </div>
       </div>
@@ -715,7 +836,8 @@ export function ChecklistDocument() {
 export function ChecklistRecord({ row, checklist, title, onClose }: { row: Row; checklist: string; title: string; onClose: () => void }) {
   const { source, error } = useChecklists();
   const zoom = useZoom();
-  const doc = source.data.checklists.find((c) => c.key === checklist);
+  const sheetBox = React.useRef<HTMLDivElement>(null);
+  const doc = withPending(source.data.checklists).find((c) => c.key === checklist);
   const filled = React.useMemo<Filled>(() => {
     const answers = new Map<string, Answer>();
     for (const it of doc ? allItems(doc) : []) {
@@ -759,6 +881,7 @@ export function ChecklistRecord({ row, checklist, title, onClose }: { row: Row; 
             </div>
           )}
           {doc && <ZoomControl {...zoom} />}
+          {doc && <DownloadButton onClick={() => void printSheet(sheetBox.current, `Хяналтын хуудас ${doc.code} — ${title}`)} />}
           <button type="button" onClick={onClose} className={styles.button}>
             <X size={13} aria-hidden />
             Хаах
@@ -772,7 +895,7 @@ export function ChecklistRecord({ row, checklist, title, onClose }: { row: Row; 
         )}
         <div className={styles.body}>
           {doc ? (
-            <div style={{ zoom: zoom.zoom }}>
+            <div ref={sheetBox} style={{ zoom: zoom.zoom }}>
               <Sheet doc={doc} q="" filled={filled} />
             </div>
           ) : (

@@ -9,7 +9,7 @@ import { viewAllowed } from "@/lib/access";
 import { arcgisBlobUrl, arcgisJson } from "@/lib/arcgis";
 import { INSPECTIONS } from "@/lib/hyanalt-layers";
 import { fetchLayerFeatures, fetchLayerInfo, serviceOf, type LayerFeatures, type LayerInfo } from "@/lib/portal-layers";
-import { INSPECTION_GROUPS, checklistKeyOf, isPlanned, inspectionText, inspectionDate, inspectionFields, inspectionGroup, inspectionRecord, inspectionValue, inspectionYes, inspectionsByOfficer, type InspectionRecord } from "@/lib/inspections";
+import { INSPECTION_GROUPS, checklistKeyOf, isPlanned, inspectionText, inspectionDate, inspectionFields, inspectionGroup, inspectionRecord, inspectionValue, inspectionsByOfficer, type InspectionRecord } from "@/lib/inspections";
 import { FilterBar, FilterMenu, PickList } from "@/components/wells/filter-bar";
 import { Columns } from "@/components/ui/resizable-columns";
 import { AreaChart, PieChart, RowChart, type Datum } from "@/components/charts";
@@ -98,6 +98,8 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
   });
   const selected = canDb ? filtered.find((record) => record.id === selectedId) : undefined;
   const hovered = records.find((record) => record.id === tip.oid);
+  /* Бөглөөгүй бүртгэл бөгжинд хэсэг болохгүй (хэрэглэгч 2026-12-01: "ygad burtgegdeegui gsn heseg nemegdej bga") */
+  const violationRows = filtered.filter((record) => violationState(record) !== "");
   const statRows = searched.filter((record) => (!district || record.district === district) && (!checkType || record.row[record.prefix + "turul"] === checkType) && (!sheet || inspectionText(record.row.zr_hs_huudas) === sheet));
   const stats = [
     { id: "all" as const, label: "Нийт бүртгэл", count: statRows.length, icon: FileText },
@@ -167,12 +169,8 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
               { title: "Бүртгэлийн төрлөөр", count: statRows.length, body: <PieChart data={countBy(statRows, (record) => record.type)} size={100} selected={filter === "inspection" ? "Хяналт шалгалт" : filter === "violation" ? "Зөрчил" : null} onSelect={(value) => { setFilter(value === "Хяналт шалгалт" ? "inspection" : value === "violation" || value === "Зөрчил" ? "violation" : "all"); setSelectedId(null); }} colorOf={(item) => item.key === "Зөрчил" ? "var(--clay)" : "var(--moss)"} outlined shares={false} /> },
               { title: "Үндсэн чиг үүргийн ажил эсэх", body: <PieChart {...pickChart("core")} size={100} colorOf={yesNoColor} outlined shares={false} /> },
             ]} />
-            <ChartCard title="Зөрчил, арга хэмжээ">
-              <RowChart data={[
-                { key: "found", label: "Зөрчил илэрсэн", value: filtered.filter((record) => record.found).length },
-                { key: "resolved", label: "Газар дээр арилгуулсан", value: filtered.filter((record) => record.resolved).length },
-                { key: "case", label: "Зөрчлийн хэрэг нээсэн", value: filtered.filter((record) => inspectionYes(record.row.zr_z_hereg_neesen)).length },
-              ]} dense />
+            <ChartCard title="Зөрчил, арга хэмжээ" count={violationRows.length}>
+              <PieChart data={countBy(violationRows, violationState)} size={100} colorOf={(item) => VIOLATION_TONE[item.key] ?? "var(--line-2)"} outlined shares={false} />
             </ChartCard>
             <ChartCard title="Шалгалтын төрлөөр">
               <RowChart data={countBy(searched.filter((record) => (!district || record.district === district) && (filter === "all" || (filter === "resolved" ? record.resolved : record.kind === filter))), (record) => String(record.row[record.prefix + "turul"] || "Бүртгээгүй"))} selected={checkType || null} onSelect={(value) => { setCheckType(value ?? ""); setSelectedId(null); }} dense clamp />
@@ -215,9 +213,11 @@ function InspectionBoard({ canMap, canDb }: { canMap: boolean; canDb: boolean })
                 <ChartCard title="Дүүргээр" count={filtered.length}>
                   <RowChart data={countBy(searched.filter(matchesType), (record) => record.district)} selected={district || null} onSelect={(value) => { setDistrict(value ?? ""); setSelectedId(null); }} inline />
                 </ChartCard>
-                <ChartCard title="Үйл ажиллагааны чиглэл" fill>
-                  <RowChart data={countBy(filtered, (record) => String(record.row[record.prefix + "chiglel"] || "Бүртгээгүй"))} dense />
-                </ChartCard>
+                {/* "Үйл ажиллагааны чиглэл"-ийн АРД бөглөсөн хүний нэр (хэрэглэгч 2026-12-01) — мөр дарахад тэр хүнээр шүүнэ */}
+                <SwitchCard fill views={[
+                  { title: "Үйл ажиллагааны чиглэл", body: <RowChart data={countBy(filtered, (record) => String(record.row[record.prefix + "chiglel"] || "Бүртгээгүй"))} dense /> },
+                  { title: "Байгаль хамгаалагчаар", body: <RowChart {...pickChart("officer")} dense clamp /> },
+                ]} />
               </>}
             </>}
           </aside>}
@@ -289,6 +289,7 @@ type Attachment = { id: number; name: string; contentType: string; size: number 
 const plainLabel = (value: unknown) => inspectionText(value).replace(/^\d+(\.\d+)*\.?\s*/, "");
 const PICKS = {
   position: (record: InspectionRecord) => inspectionText(record.row.buglugch_alban_tushaal),
+  officer: (record: InspectionRecord) => record.officer,
   core: (record: InspectionRecord) => inspectionText(record.row.undsen_ajil),
   landuse: (record: InspectionRecord) => plainLabel(record.row[record.prefix + "gazar_zoriulalt"]),
   tenure: (record: InspectionRecord) => plainLabel(record.row[record.prefix + "gazar_ezemshil"]),
@@ -369,6 +370,21 @@ function AttachmentFile({ file, url }: { file: Attachment; url: string }) {
   </figure>;
 }
 
+/* "Зөрчил, арга хэмжээ" бөгж (хэрэглэгч 2026-12-01: "pie chart bolgo"). Бөгжний хэсэг давхцах
+   ёсгүй тул ХАРИЛЦАН ҮГҮЙСГЭХ ангилал: арилгуулсан (зөрчил илэрсэн ч газар дээр нь) → илэрсэн →
+   илрээгүй. Бөглөөгүй бүртгэл ("") бөгжинд ОРОХГҮЙ — "Бүртгээгүй" хэсэг гаргахгүй.
+   Урьдын мөрөн диаграмд хоёр тоо давхцаж байв. */
+const VIOLATION_TONE: Record<string, string> = {
+  "Газар дээр арилгуулсан": "var(--moss)",
+  "Зөрчил илэрсэн": "var(--clay)",
+  "Зөрчил илрээгүй": "var(--water)",
+};
+function violationState(record: InspectionRecord): string {
+  if (record.resolved) return "Газар дээр арилгуулсан";
+  if (record.found) return "Зөрчил илэрсэн";
+  return /^(ugui|үгүй)$/i.test(inspectionText(record.row[record.prefix + "zurchil_ilersen"])) ? "Зөрчил илрээгүй" : "";
+}
+
 function countBy(records: InspectionRecord[], keyOf: (record: InspectionRecord) => string): Datum[] {
   const counts = new Map<string, number>();
   for (const record of records) { const key = keyOf(record) || "Бүртгээгүй"; counts.set(key, (counts.get(key) ?? 0) + 1); }
@@ -438,11 +454,11 @@ function ResizableRow({ children }: { children: React.ReactNode }) {
   толгойн ‹ › товчоор сэлгэнэ (порталын самбарын `StackPager`-тэй нэг санаа).
   Шүүлт нь нуугдсан диаграмынх ч хадгалагдана (`picks`).
 */
-function SwitchCard({ views }: { views: { title: string; count?: number; body: React.ReactNode }[] }) {
+function SwitchCard({ views, fill }: { views: { title: string; count?: number; body: React.ReactNode }[]; fill?: boolean }) {
   const [at, setAt] = React.useState(0);
   const view = views[at] ?? views[0];
   const go = (step: number) => setAt((at + step + views.length) % views.length);
-  return <section className={styles.chartCard}>
+  return <section className={cn(styles.chartCard, fill && styles.fillCard)}>
     <div className={styles.panelHeading}>
       <h3>{view.title}</h3>
       <span className={styles.pager}>
