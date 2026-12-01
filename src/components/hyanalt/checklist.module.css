@@ -639,40 +639,8 @@
   box-shadow: inset 2px 0 0 #c00000;
 }
 
-/* ---------- PDF татах (`printSheet` — iframe-д зөвхөн цаас) ----------
-   Word-ийн зах: дээд 920 · зүүн 1417 · баруун 566 · доод 617 twip. Цаасны дотоод зай тэгтэй тул лого
-   хуудасны биш агуулгын ирмэгээс (146 − 94, 115 − 61 px). */
-.printBody {
-  margin: 0;
-  background: #fff;
-}
-
-@media print {
-  @page {
-    size: A4;
-    margin: 16mm 10mm 11mm 25mm;
-  }
-
-  .printBody .sheet {
-    width: auto;
-    min-height: 0;
-    padding: 0;
-    border: 0;
-    outline: 0;
-  }
-
-  .printBody .logo {
-    top: 54px;
-    left: 52px;
-  }
-
-  .printBody .table tr {
-    break-inside: avoid;
-  }
-
-  .printBody .sheet,
-  .printBody .sheet * {
-    -webkit-print-color-adjust: exact;
-    print-color-adjust: exact;
-  }
+/* ---------- PDF татах ---------- */
+.failed {
+  border-color: color-mix(in oklab, var(--clay) 55%, transparent);
+  color: var(--clay);
 }

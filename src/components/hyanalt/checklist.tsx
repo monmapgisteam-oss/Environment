@@ -643,41 +643,185 @@ function ChecklistPicker({ lists, value, onPick, disabled }: { lists: Checklist[
 /* ---------------------------------------------------------------- PDF татах */
 
 /*
-  ТАТАХ (хэрэглэгч 2026-12-01: "zasah buttoni ard tatah button … pdf tatna harj bga file"). Гуравдагч сангүй:
-  харж буй цаасыг (`article`) далд iframe-д хуудасны бүх стильтэй нь хуулж, хөтчийн хэвлэх цонхыг нээнэ —
-  "Save as PDF"-ээр A4 PDF болно (`@media print`, checklist.module.css). Файлын нэр нь iframe-ийн `title`.
-  Томруулалт (`zoom`) ороохгүй — цаас өөрийн хэмжээгээр.
+  ТАТАХ — PDF ФАЙЛ ШУУД (хэрэглэгч 2026-12-01: "tatah deer darahaar print garh ireed bn" — хэвлэх цонх БИШ, файл).
+  · Цаасыг ХӨТӨЧ ӨӨРӨӨ зураг болгоно: хуудасны CSS ба цаасны хуулбарыг SVG `foreignObject`-д хийж canvas-д
+    зурна — дэлгэцийнхтэй ЯГ ИЖИЛ (босоо бичвэр, мөрийн өндөр). ⚠ html2canvas туршиж БУЦААГДСАН: орчин үеийн
+    өнгө (oklch, lab) дээр унадаг, `writing-mode`-ыг дэмждэггүй, бичвэрийг хэдэн px доош зурж нүдний сүүлийн
+    мөрийг хүрээн дээр таслав.
+  · PDF нь jsPDF — npm-д НЭМЭЭГҮЙ, товч дарах үед л CDN-ээс (three.js-тэй нэг арга: Esri-ийн AMD `define`-ийг
+    синхрон гүйцэтгэлийн агшинд нууна, `latrine-sim-3d.ts`).
+  · A4 хуудсанд хуваана: зүсэлт нь МӨРИЙН ДООД ИРМЭГ дээр (мөр хоёр хуудсанд тасрахгүй), 2-р хуудаснаас дээд
+    зах 61px (Word-ийн 920 twip). Бичвэр зураг тул PDF-д сонгогдохгүй.
 */
-async function printSheet(box: HTMLElement | null, title: string) {
-  const sheet = box?.querySelector("article");
-  if (!sheet) return;
-  const frame = document.createElement("iframe");
-  frame.setAttribute("aria-hidden", "true");
-  frame.style.cssText = "position:fixed;right:0;bottom:0;width:0;height:0;border:0;visibility:hidden";
-  document.body.appendChild(frame);
-  const win = frame.contentWindow;
-  const doc = frame.contentDocument;
-  if (!win || !doc) return frame.remove();
-  const css = [...document.querySelectorAll('style, link[rel="stylesheet"]')].map((n) => n.outerHTML).join("");
-  const safe = title.replace(/[<>&"]/g, "");
-  doc.open();
-  doc.write(`<!doctype html><html lang="mn"><head><meta charset="utf-8"><title>${safe}</title>${css}</head><body class="${styles.printBody}">${sheet.outerHTML}</body></html>`);
-  doc.close();
-  await Promise.all([
-    ...[...doc.querySelectorAll<HTMLLinkElement>('link[rel="stylesheet"]')].map((l) =>
-      l.sheet ? null : new Promise((r) => { l.addEventListener("load", r); l.addEventListener("error", r); }),
-    ),
-    ...[...doc.images].map((img) => (img.complete ? null : new Promise((r) => { img.onload = r; img.onerror = r; }))),
-  ]);
-  win.focus();
-  win.print();
-  setTimeout(() => frame.remove(), 1000);
+const JSPDF_URL = "https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js";
+const PAGE_W = 795;
+const PAGE_H = 1123;
+const MARGIN_TOP = 61;
+const MARGIN_BOTTOM = 41;
+/* 3× ≈ 290 dpi (A4 795px). 2× + JPEG-ийн бичвэр бүдэг байв (хэрэглэгч 2026-12-01: "chanar muu") */
+const SCALE = 3;
+
+type PdfDoc = { addPage: () => void; addImage: (d: string, f: string, x: number, y: number, w: number, h: number, alias?: string, compression?: string) => void; save: (n: string) => void };
+type JsPdf = new (o: object) => PdfDoc;
+let jsPdfP: Promise<JsPdf> | null = null;
+
+function loadJsPdf(): Promise<JsPdf> {
+  const w = window as unknown as { jspdf?: { jsPDF: JsPdf }; define?: unknown };
+  if (w.jspdf?.jsPDF) return Promise.resolve(w.jspdf.jsPDF);
+  jsPdfP ??= (async () => {
+    // eslint-disable-next-line no-restricted-globals -- нээлттэй CDN (jsDelivr, CORS *), портал биш
+    const res = await fetch(JSPDF_URL).catch(() => null);
+    if (!res?.ok) throw new Error("PDF үүсгэх сан ачаалагдсангүй (интернэт холболтоо шалгана уу)");
+    const code = await res.text();
+    const def = w.define;
+    w.define = undefined;
+    try {
+      const el = document.createElement("script");
+      el.textContent = code;
+      document.head.appendChild(el);
+    } finally {
+      w.define = def;
+    }
+    if (!w.jspdf?.jsPDF) throw new Error("PDF үүсгэх сан ачаалагдсангүй");
+    return w.jspdf.jsPDF;
+  })().catch((e) => {
+    jsPdfP = null;
+    throw e;
+  });
+  return jsPdfP;
 }
 
-function DownloadButton({ onClick }: { onClick: () => void }) {
+/** Хуудасны бүх CSS-ийн бичвэр (dev-д `<style>`, бүтээлтэд нэг эх үүсвэрийн `<link>`) */
+function pageCss(): string {
+  const out: string[] = [];
+  for (const sheet of [...document.styleSheets]) {
+    try {
+      for (const rule of [...sheet.cssRules]) out.push(rule.cssText);
+    } catch {
+      /* өөр эх үүсвэрийн хуудас (Google Fonts гэх мэт) — уншигдахгүй, алгасна */
+    }
+  }
+  return out.join("\n");
+}
+
+async function dataUrl(src: string): Promise<string> {
+  // eslint-disable-next-line no-restricted-globals -- сайтын өөрийн статик зураг (лого), портал биш
+  const blob = await fetch(src).then((r) => r.blob());
+  return new Promise((ok, fail) => {
+    const fr = new FileReader();
+    fr.onload = () => ok(String(fr.result));
+    fr.onerror = () => fail(fr.error);
+    fr.readAsDataURL(blob);
+  });
+}
+
+/** Цаасны хуулбарыг (баримтад байрлуулсан, `width` = цаас) canvas-д зурна */
+async function renderSheet(sheet: HTMLElement): Promise<HTMLCanvasElement> {
+  const height = Math.ceil(sheet.getBoundingClientRect().height);
+  const copy = sheet.cloneNode(true) as HTMLElement;
+  for (const img of [...copy.querySelectorAll("img")]) img.setAttribute("src", await dataUrl(img.src));
+  const wrap = document.createElement("div");
+  wrap.setAttribute("xmlns", "http://www.w3.org/1999/xhtml");
+  wrap.style.cssText = `width:${PAGE_W}px;height:${height}px;background:#fff`;
+  const style = document.createElement("style");
+  style.textContent = pageCss();
+  wrap.append(style, copy);
+  const xhtml = new XMLSerializer().serializeToString(wrap);
+  /* ⚠ SVG-ийн ӨӨРИЙН хэмжээ нь SCALE дахин том (`viewBox` нь цаасны px) — хөтөч SVG-г өөрийн хэмжээгээр
+     растерчилдаг тул canvas дээр `ctx.scale`-ээр томруулахад бичвэр 1×-ийн бүдгээрээ сунаж байв ("chanar muu"). */
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${PAGE_W * SCALE}" height="${height * SCALE}" viewBox="0 0 ${PAGE_W} ${height}"><foreignObject x="0" y="0" width="${PAGE_W}" height="${height}">${xhtml}</foreignObject></svg>`;
+  const img = new Image();
+  img.src = `data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}`;
+  await img.decode();
+  const canvas = document.createElement("canvas");
+  canvas.width = PAGE_W * SCALE;
+  canvas.height = height * SCALE;
+  const ctx = canvas.getContext("2d");
+  if (!ctx) throw new Error("PDF үүсгэж чадсангүй");
+  ctx.fillStyle = "#fff";
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
+  return canvas;
+}
+
+/** Хуудас бүрийн зүсэлтийн цэгүүд (цаасны px) — мөрийн доод ирмэгээр */
+function pageCuts(sheet: HTMLElement): number[] {
+  const top = sheet.getBoundingClientRect().top;
+  const height = Math.ceil(sheet.getBoundingClientRect().height);
+  const marks = [...sheet.querySelectorAll("tr, p, h3, header, dl > div")]
+    .map((el) => Math.ceil(el.getBoundingClientRect().bottom - top) + 1)
+    .filter((y) => y > 0 && y < height)
+    .sort((x, y) => x - y);
+  const cuts = [0];
+  let start = 0;
+  let room = PAGE_H - MARGIN_BOTTOM;
+  while (height - start > room) {
+    const limit = start + room;
+    const best = marks.filter((y) => y > start + 40 && y <= limit).pop() ?? limit;
+    cuts.push(best);
+    start = best;
+    room = PAGE_H - MARGIN_TOP - MARGIN_BOTTOM;
+  }
+  cuts.push(height);
+  return cuts;
+}
+
+async function downloadSheet(box: HTMLElement | null, name: string) {
+  const source = box?.querySelector("article");
+  if (!source) return;
+  const jsPDF = await loadJsPdf();
+  /* Томруулалтгүй хуулбар — дэлгэцийн гадна, цаасны бодит өргөнөөр (зүсэлтийг хэмжихэд) */
+  const holder = document.createElement("div");
+  holder.style.cssText = `position:fixed;left:-10000px;top:0;width:${PAGE_W}px;zoom:1`;
+  const sheet = source.cloneNode(true) as HTMLElement;
+  sheet.style.border = "0";
+  sheet.style.outline = "0";
+  holder.appendChild(sheet);
+  document.body.appendChild(holder);
+  try {
+    const cuts = pageCuts(sheet);
+    const canvas = await renderSheet(sheet);
+    const pdf = new jsPDF({ unit: "pt", format: "a4", orientation: "portrait" });
+    const pt = 595.28 / PAGE_W;
+    for (let i = 0; i < cuts.length - 1; i++) {
+      const from = cuts[i];
+      const h = cuts[i + 1] - from;
+      const part = document.createElement("canvas");
+      part.width = canvas.width;
+      part.height = Math.round(h * SCALE);
+      part.getContext("2d")?.drawImage(canvas, 0, Math.round(from * SCALE), canvas.width, part.height, 0, 0, canvas.width, part.height);
+      if (i > 0) pdf.addPage();
+      /* PNG — алдагдалгүй, бичвэрийн ирмэг хурц (JPEG ирмэгийг бүдгэрүүлдэг) */
+      pdf.addImage(part.toDataURL("image/png"), "PNG", 0, i === 0 ? 0 : MARGIN_TOP * pt, PAGE_W * pt, h * pt, undefined, "FAST");
+    }
+    pdf.save(`${name.replace(/[\\/:*?"<>|]/g, "").trim()}.pdf`);
+  } finally {
+    holder.remove();
+  }
+}
+
+function DownloadButton({ run }: { run: () => Promise<void> }) {
+  const [busy, setBusy] = React.useState(false);
+  const [failed, setFailed] = React.useState<string | null>(null);
   return (
-    <button type="button" onClick={onClick} className={styles.button} title="PDF болгон хадгалах">
-      <Download size={13} aria-hidden />
+    <button
+      type="button"
+      disabled={busy}
+      onClick={async () => {
+        setBusy(true);
+        setFailed(null);
+        try {
+          await run();
+        } catch (e) {
+          setFailed(e instanceof Error ? e.message : "PDF үүсгэж чадсангүй");
+        } finally {
+          setBusy(false);
+        }
+      }}
+      className={cn(styles.button, failed && styles.failed)}
+      title={failed ?? "PDF файлаар татах"}
+    >
+      {busy ? <Loader2 size={13} className="animate-spin" aria-hidden /> : failed ? <AlertTriangle size={13} aria-hidden /> : <Download size={13} aria-hidden />}
       Татах
     </button>
   );
@@ -805,10 +949,10 @@ export function ChecklistDocument() {
               </button>
             )}
             <DownloadButton
-              onClick={() => {
+              run={() => {
                 /* хайлтаар шүүсэн бол бүтэн хуудсыг */
                 if (query) flushSync(() => setQuery(""));
-                void printSheet(sheetBox.current, `Хяналтын хуудас ${doc.code}`);
+                return downloadSheet(sheetBox.current, `Хяналтын хуудас ${doc.code}`);
               }}
             />
           </>
@@ -881,7 +1025,7 @@ export function ChecklistRecord({ row, checklist, title, onClose }: { row: Row; 
             </div>
           )}
           {doc && <ZoomControl {...zoom} />}
-          {doc && <DownloadButton onClick={() => void printSheet(sheetBox.current, `Хяналтын хуудас ${doc.code} — ${title}`)} />}
+          {doc && <DownloadButton run={() => downloadSheet(sheetBox.current, `Хяналтын хуудас ${doc.code} — ${title}`)} />}
           <button type="button" onClick={onClose} className={styles.button}>
             <X size={13} aria-hidden />
             Хаах
