@@ -24,7 +24,8 @@ import {
   type MapPoints,
 } from "@/components/wells/map";
 import { Bounds } from "@/lib/extent";
-import { fetchReclamation, FUNDING, type FundingId, type ReclamationSite } from "@/lib/reclamation";
+import { fetchReclamation, FUNDING, FUNDING_COLOR, FUNDING_KEY, FUNDING_STYLES, type FundingId, type ReclamationSite } from "@/lib/reclamation";
+import { AreaLegend } from "@/components/map/cmcs-legend";
 import { cn, num } from "@/lib/utils";
 
 const PointMap = dynamic(
@@ -40,7 +41,8 @@ const PointMap = dynamic(
 );
 
 /** Талбайн өнгө — ганц дата өнгө, ангиллаар ялгахгүй */
-const TONE = "#67d7e4";
+const NO_POINTS: MapPoints = { oid: [], lon: [], lat: [] };
+const NO_INDEX = new Uint32Array(0);
 
 /**
  * Төсөвт өртгийн нэгж — МЯНГАН төгрөг. Хэлтсийн хэрэглэгч 2026-09-17-нд
@@ -155,19 +157,6 @@ export function ReclamationDashboard() {
     [shown, sel],
   );
 
-  const geo = React.useMemo<MapPoints>(() => {
-    const oid = mapped.map((s) => s.oid);
-    return {
-      oid,
-      lon: mapped.map((s) => s.lon),
-      lat: mapped.map((s) => s.lat),
-    };
-  }, [mapped]);
-
-  const visible = React.useMemo(
-    () => Uint32Array.from(mapped.map((_, i) => i)),
-    [mapped],
-  );
 
   /* Талбайн хүрээ — булангийн цэгүүдээс олон өнцөгт болгоно */
   /*
@@ -186,7 +175,8 @@ export function ReclamationDashboard() {
           id: s.oid,
           /* `t` нь ойртоход хүрээн дээр гарах шошго — талбайн дугаар,
              он хоёр нь тайлангийн мөрийг таниулах хамгийн богино хос */
-          properties: { oid: s.oid, c: TONE, t: `${s.no} · ${s.year}` },
+          /* Өнгө САНХҮҮЖИЛТЭЭР (хэрэглэгч 2026-12-08) */
+          properties: { oid: s.oid, c: FUNDING_KEY[s.funding], t: `${s.no} · ${s.year}` },
           geometry: {
             type: "MultiPolygon" as const,
             coordinates: s.rings.map((r) => [r]),
@@ -393,14 +383,13 @@ export function ReclamationDashboard() {
             <Card className="relative min-h-[280px] flex-1 overflow-hidden">
               <div className="relative h-full w-full">
                 {/*
-                  Талбай нь ОЛОН ӨНЦӨГТ, төлөөлөх цэг нь түүн дээр. Цэг нь
-                  алсаас талбай хэтэрхий жижиг харагдах үед байршлыг
-                  хадгална.
+                  Талбай нь ОЛОН ӨНЦӨГТ, санхүүжилтээрээ хоёр өнгөтэй. Голын гэрэлтэх
+                  цэг ХАСАГДСАН (хэрэглэгч 2026-12-08: "symbology uurchil").
                 */}
                 <PointMap
-                  points={geo}
-                  visible={visible}
-                  shapes={{ data: polygons, selected: sel, labelZoom: 12 }}
+                  points={NO_POINTS}
+                  visible={NO_INDEX}
+                  shapes={{ data: polygons, selected: sel, labelZoom: 12, styles: FUNDING_STYLES }}
                   basemap={basemap}
                   onSelect={(oid) => setPicked(sel === oid ? null : oid)}
                   onHover={tip.onHover}
@@ -408,6 +397,10 @@ export function ReclamationDashboard() {
                   cluster={false}
                 />
                 <BasemapGallery value={basemap} onChange={setBasemap} />
+                <AreaLegend
+                  title="Санхүүжилтийн эх үүсвэр"
+                  items={FUNDING.filter((f) => mapped.some((s) => s.funding === f.id)).map((f) => ({ key: f.id, label: f.label, color: FUNDING_COLOR[f.id] }))}
+                />
             
                 {/*
                   ХӨВӨГЧ ТАЙЛБАР. Он ба талбай нь энэ самбарын хос гол

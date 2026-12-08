@@ -26,6 +26,8 @@ import {
   type MapPoints,
 } from "@/components/wells/map";
 import { Bounds } from "@/lib/extent";
+import { CMCS_STYLES, cmcsKind } from "@/lib/cmcs-symbols";
+import { CmcsLegend } from "@/components/map/cmcs-legend";
 import {
   fetchLicenses,
   termOf,
@@ -182,10 +184,13 @@ export function LicensesDashboard() {
         .filter((f) => on.has(Number(f.id)))
         .map((f) => ({
           ...f,
-          properties: { oid: Number(f.id), t: code.get(Number(f.id)) ?? "" },
+          /* CMCS-ийн тэмдэг: нийслэлийн (MV-11000xxx) ба улсын зөвшөөрөл ({@link cmcsKind}) */
+          properties: { oid: Number(f.id), c: cmcsKind(code.get(Number(f.id))), t: code.get(Number(f.id)) ?? "" },
         })),
     };
   }, [data, shown]);
+
+  const legendCodes = React.useMemo(() => (data ? data.rows.map((l) => l.code) : []), [data]);
 
   /* ---------------- Задаргаа ---------------- */
   const byTerm = React.useMemo<Datum[]>(() => {
@@ -492,7 +497,7 @@ export function LicensesDashboard() {
                 <PointMap
                   points={NO_POINTS}
                   visible={NO_INDEX}
-                  shapes={{ data: shapes, selected: sel, labelZoom: 11, edge: "hair" }}
+                  shapes={{ data: shapes, selected: sel, labelZoom: 11, edge: "hair", styles: CMCS_STYLES }}
                   basemap={basemap}
                   onSelect={(oid) => setPicked(sel === oid ? null : oid)}
                   onHover={tip.onHover}
@@ -500,6 +505,8 @@ export function LicensesDashboard() {
                   cluster={false}
                 />
                 <BasemapGallery value={basemap} onChange={setBasemap} />
+                {/* Зүүн доод буланд, масштабын дээр — зурагтай ижил CMCS-ийн тэмдэг */}
+                <CmcsLegend codes={legendCodes} />
             
                 {/*
                   ХӨВӨГЧ ТАЙЛБАР. Энэ самбарын гол асуулт нь "хаана" биш

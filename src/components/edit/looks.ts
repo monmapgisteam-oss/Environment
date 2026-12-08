@@ -20,6 +20,7 @@ import { chemicalService } from "@/lib/chemicals";
 import { DAMAGED_SERVICE } from "@/lib/damaged";
 import { WASTE as LANDFILL } from "@/lib/hyanalt-layers";
 import { LICENSES_SERVICE } from "@/lib/licenses";
+import { CMCS_PETITION, CMCS_STYLES, cmcsKind, type ShapeStyle } from "@/lib/cmcs-symbols";
 import { fetchMinerals, MINERALS_SERVICE } from "@/lib/minerals";
 import { PETITIONS_SERVICE } from "@/lib/petitions";
 import { BEAR_LAYER, HARMED, harmLabel, hasHarm } from "@/lib/bears";
@@ -38,13 +39,13 @@ import { speciesPhoto } from "@/lib/species-photos";
 import { STICKERS_SERVICE } from "@/lib/stickers";
 import { fetchUbDistricts, fetchUbKhoroos } from "@/lib/ub-districts";
 import { num } from "@/lib/utils";
-import { fetchReclamation, RECLAMATION_SERVICES } from "@/lib/reclamation";
+import { fetchReclamation, FUNDING_KEY, FUNDING_STYLES, RECLAMATION_SERVICES } from "@/lib/reclamation";
 import { REPAIR_SERVICE } from "@/lib/repair-shops";
 import { NEUTRALIZATION_SERVICE } from "@/lib/neutralization";
 import { PLANNED_SERVICE, riskOf } from "@/lib/planned-inspections";
 import { mnPointCode, PLI_RAMP, SOIL_SERVICES } from "@/lib/soil";
 import { CITY_SERVICE, PIT_SERVICE } from "@/lib/toilets";
-import { rampColor, spreadRamp } from "@/lib/tone-ramp";
+import { spreadRamp } from "@/lib/tone-ramp";
 
 export type MapProps = React.ComponentProps<typeof WellsMap>;
 type Attrs = Record<string, unknown>;
@@ -84,6 +85,7 @@ export type Look = {
     flow?: boolean;
     labelPlacement?: "point" | "line-center";
     labelUnique?: boolean;
+    styles?: Record<string, ShapeStyle>;
   };
   /** Чимэглэл дүрс (засварлагдахгүй) — самбарын ЯГ ТЭР функцээр */
   decor?: (d: LookData) => Promise<{ shapes: GeoJSON.Feature[]; labelZoom?: number }>;
@@ -190,9 +192,9 @@ const waste = (pin: string): Look => ({
 });
 
 /* ---------------- Нөхөн сэргээлт (orchin/reclamation-dashboard.tsx) ---------------- */
-const RECLAMATION_TONE = "#67d7e4";
 const reclamation = (funding: "aan" | "tusuw"): Look => ({
   points: () => ({ cluster: false }),
+  shapeOpts: { labelZoom: 12, styles: FUNDING_STYLES },
   decor: async () => {
     const sites = (await fetchReclamation()).filter((x) => x.funding === funding);
     return {
@@ -203,7 +205,7 @@ const reclamation = (funding: "aan" | "tusuw"): Look => ({
               {
                 type: "Feature" as const,
                 geometry: { type: "MultiPolygon" as const, coordinates: x.rings.map((r) => [r]) },
-                properties: { oid: DECOR + x.oid, c: RECLAMATION_TONE, t: `${x.no} · ${x.year}` },
+                properties: { oid: DECOR + x.oid, c: FUNDING_KEY[funding], t: `${x.no} · ${x.year}` },
               },
             ]
           : [],
@@ -215,13 +217,15 @@ const reclamation = (funding: "aan" | "tusuw"): Look => ({
 /* ---------------- Нүүрс, алтны талбай (orchin/minerals-dashboard.tsx) ---------------- */
 const minerals: Look = {
   points: () => ({ cluster: false }),
+  shapeOpts: { styles: CMCS_STYLES },
   decor: async () => {
     const data = await fetchMinerals();
+    const code = new Map(data.sites.map((x) => [x.id, x.code]));
     return {
       labelZoom: 0,
       shapes: data.shapes.features.map((f) => {
         const id = Number(f.id ?? f.properties?.oid);
-        return { ...f, properties: { ...f.properties, oid: DECOR + id, c: rampColor(id - 1), t: f.properties?.t ?? null } };
+        return { ...f, properties: { ...f.properties, oid: DECOR + id, c: cmcsKind(code.get(id)), t: code.get(id) ?? null } };
       }),
     };
   },
@@ -665,13 +669,13 @@ const LOOKS: Record<string, Look> = {
   },
   [PETITIONS_SERVICE]: {
     fields: ["бүртгэлийн_дугаар"],
-    shapeOpts: { edge: "hair", labelZoom: 12 },
-    shape: () => (a) => ({ t: s(a["бүртгэлийн_дугаар"]) || "—" }),
+    shapeOpts: { edge: "hair", labelZoom: 12, styles: CMCS_STYLES },
+    shape: () => (a) => ({ c: CMCS_PETITION, t: s(a["бүртгэлийн_дугаар"]) || "—" }),
   },
   [LICENSES_SERVICE]: {
     fields: ["тусгай_дугаар"],
-    shapeOpts: { edge: "hair", labelZoom: 11 },
-    shape: () => (a) => ({ t: s(a["тусгай_дугаар"]) || "—" }),
+    shapeOpts: { edge: "hair", labelZoom: 11, styles: CMCS_STYLES },
+    shape: () => (a) => ({ c: cmcsKind(s(a["тусгай_дугаар"])), t: s(a["тусгай_дугаар"]) || "—" }),
   },
   [MINERALS_SERVICE]: minerals,
   [chemicalService(2023)]: chemicals,

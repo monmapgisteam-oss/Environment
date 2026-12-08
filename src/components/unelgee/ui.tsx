@@ -110,10 +110,10 @@ export function Field({ k, v }: { k: string; v: React.ReactNode }) {
   ⚠ Хэлтсийн хоёр тайлбар (энэ `MapLegend`, давхаргын табуудын
   `TopicMapLegend`) ХОЁУЛАА энэ бүрхүүлийг хэрэглэнэ — нэг зан төлөв.
 */
-export function LegendShell({ children }: { children: React.ReactNode }) {
+export function LegendShell({ children, className }: { children: React.ReactNode; className?: string }) {
   const [open, setOpen] = React.useState(true);
   return (
-    <div className={cn("ue-map-legend", !open && "is-hidden")}>
+    <div className={cn("ue-map-legend", !open && "is-hidden", className)}>
       <button
         type="button"
         className="ue-map-legend-toggle"

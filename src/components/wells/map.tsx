@@ -20,6 +20,7 @@ import type { MapPoints, Extent, MapOverlay } from "./map-scale";
 import type { Basemap } from "./map-basemaps";
 import type { Fire } from "./map-symbols";
 import type { Live, Mode, Layers } from "./map-layers";
+import type { ShapeStyle } from "@/lib/cmcs-symbols";
 import { modeOf, loadEsri, dataLayers, fillPoints, fillShapes, overlayFamily, overlayParts, geoLayer, refill, MARKER_CAP } from "./map-layers";
 import { scaleAt, zoomForScale, MAX_ML, M_PER_CSS_PX, mlOf } from "./map-scale";
 import { esriBasemaps, tileInfoOf } from "./map-basemaps";
@@ -266,6 +267,12 @@ function WellsMapBody({
     hollow?: string[];
     /** НЭГ БИЧВЭРТ ЯГ НЭГ ШОШГО — хамгийн том дүрс дээр */
     labelUnique?: boolean;
+    /**
+     * `properties.c` нь энд байгаа ТҮЛХҮҮР бол тэр тэмдгээр зурна (дүүргэлт,
+     * хүрээ, тасархай зураас) — CMCS-ийн тусгай зөвшөөрлийн тэмдэг ({@link CMCS_STYLES}).
+     * Анхны зурагдалтад л уншигдана.
+     */
+    styles?: Record<string, ShapeStyle>;
   };
   /** АНХНЫ ХАРАГДАЦЫН МАСШТАБ (900_000 → 1:900 000) */
   scale?: number;

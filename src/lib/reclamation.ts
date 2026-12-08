@@ -44,6 +44,24 @@ export const FUNDING = [
   { id: "tusuw" as const, label: "Нийслэлийн төсвөөр", layer: "X07_Nuhun_sergeelt_niisleliin_tusuw", index: 5 },
 ];
 
+/**
+ * Газрын зургийн өнгө САНХҮҮЖИЛТЭЭР (хэрэглэгч 2026-12-08: "НӨХӨН СЭРГЭЭЛТ map deer haragdaj bui
+ * symbology uurchil" → "Санхүүжилтээр 2 өнгө"). Самбарын зүүн, баруун багана мөн энэ хоёроор
+ * хуваагддаг. Гэрэлтэлт, ханалт ижил, зөвхөн өнцөг өөр; CMCS-ийн улбар шар (зөвшөөрөл), ногоон
+ * зураас (өргөдөл)-тай давхцахгүй.
+ */
+export const FUNDING_COLOR: Record<FundingId, string> = { aan: "#5fa8ff", tusuw: "#c58cff" };
+
+/** Зургийн тэмдгийн түлхүүр (`properties.c`) ба тэмдэг — холоос голдоо дөрвөлжинтэй */
+export const FUNDING_KEY: Record<FundingId, string> = { aan: "rec:aan", tusuw: "rec:tusuw" };
+export const FUNDING_STYLES = Object.fromEntries(
+  (Object.keys(FUNDING_COLOR) as FundingId[]).map((id) => [
+    FUNDING_KEY[id],
+    { fill: FUNDING_COLOR[id], fillAlpha: 0.45, line: FUNDING_COLOR[id], far: FUNDING_COLOR[id] },
+  ]),
+);
+
+
 /** Нэг нөхөн сэргээлтийн талбай */
 export type ReclamationSite = {
   /** Бүлэглэлтээс үүссэн дугаар — газрын зураг, сонголтод хэрэглэнэ */

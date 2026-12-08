@@ -111,6 +111,11 @@
   letter-spacing: 0.1em;
   gap: 5px;
 }
+/* Тунгалаг хувилбар — үнэлгээний хэлтсийн (`.ue-workspace`) таних тэмдэгтэй ижил; ТТАМ-ын
+   тусгай зөвшөөрлийн тайлбар (`CmcsLegend`, хэрэглэгч 2026-12-08: "ерөнхий үнэлгээний шиг") */
+.ue-map-legend.is-glass { background: color-mix(in oklab, var(--paper) 45%, transparent); backdrop-filter: blur(6px); }
+:root[data-theme="dark"] .ue-map-legend.is-glass :is(.ue-legend-row, h3, .ue-map-legend-toggle) { text-shadow: 0 1px 2px rgb(0 0 0 / 0.55); }
+:root[data-theme="light"] .ue-map-legend.is-glass :is(.ue-legend-row, h3, .ue-map-legend-toggle) { text-shadow: 0 0 3px rgb(255 255 255 / 0.8); }
 .ue-map-legend-body {
   max-height: 164px;
   overflow-y: auto;

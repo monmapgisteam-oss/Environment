@@ -18,6 +18,8 @@ import { BasemapGallery } from "@/components/map/basemap-gallery";
 import { MapTip, MapTipRow, useMapTip } from "@/components/map/hover-tip";
 import { FilterBar, FilterMenu, PickList } from "@/components/wells/filter-bar";
 import { Columns } from "@/components/ui/resizable-columns";
+import { CmcsLegend } from "@/components/map/cmcs-legend";
+import { CMCS_PETITION, CMCS_STYLES } from "@/lib/cmcs-symbols";
 import {
   defaultBasemap,
   type Basemap,
@@ -140,7 +142,8 @@ export function PetitionsDashboard() {
         .filter((f) => on.has(Number(f.id)))
         .map((f) => ({
           ...f,
-          properties: { oid: Number(f.id), t: reg.get(Number(f.id)) ?? "" },
+          /* CMCS-ийн "Шинээр хайгуулын ТЗ хүссэн өргөдөл" тэмдэг */
+          properties: { oid: Number(f.id), c: CMCS_PETITION, t: reg.get(Number(f.id)) ?? "" },
         })),
     };
   }, [data, shown]);
@@ -435,7 +438,7 @@ export function PetitionsDashboard() {
                 <PointMap
                   points={NO_POINTS}
                   visible={NO_INDEX}
-                  shapes={{ data: shapes, selected: sel, labelZoom: 12, edge: "hair" }}
+                  shapes={{ data: shapes, selected: sel, labelZoom: 12, edge: "hair", styles: CMCS_STYLES }}
                   basemap={basemap}
                   onSelect={(oid) => setPicked(sel === oid ? null : oid)}
                   onHover={tip.onHover}
@@ -443,6 +446,8 @@ export function PetitionsDashboard() {
                   cluster={false}
                 />
                 <BasemapGallery value={basemap} onChange={setBasemap} />
+                {/* Зүүн доод буланд, масштабын дээр — CMCS-ийн өргөдлийн тэмдэг */}
+                <CmcsLegend petitions />
             
                 {/*
                   ХӨВӨГЧ ТАЙЛБАР. Анхан шатны шүүлт нь энэ самбарын гол

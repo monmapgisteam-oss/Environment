@@ -199,7 +199,116 @@ export function strokes(m: Mode, lit: boolean) {
   return { line: lit ? 2.2 : 0.85, cas: lit ? 5.5 : 3.5, fill };
 }
 
+/**
+ * CMCS-ийн тусгай зөвшөөрлийн тэмдэг: тунгалаг бус дүүргэлт ({@link CMCS_STYLES}), бүтэн
+ * хүрээ, сонголттойгоор түүн дээр хар тасархай зураас (легенд дээр 4–7px зураас, 1px завсар).
+ */
+/*
+  Хүрээний өргөн МАСШТАБААС хамаарна (хэрэглэгч 2026-12-08: "oirtuulaad harhad bolj bn, zoom
+  out hiigeed harhad saaral huree ni nileen zuzaan"): холоос жижиг талбай хүрээнээсээ болж саарал
+  толбо болж байв. CIM-ийн `primitiveOverrides` + `$view.scale` — 1:150 000-аас хол ~0.6px,
+  1:50 000 хүртэл 70%, ойроос бүтэн өргөн. Хэвтээ зураас ч мөн адил нимгэрнэ.
+*/
+function byScale(full: number) {
+  const f = (k: number) => +(full * k).toFixed(3);
+  return `When($view.scale > 150000, ${f(0.45)}, $view.scale > 50000, ${f(0.7)}, ${full})`;
+}
+function widthOverride(name: string, full: number) {
+  return {
+    type: "CIMPrimitiveOverride",
+    primitiveName: name,
+    propertyName: "Width",
+    valueExpressionInfo: { type: "CIMExpressionInfo", title: name, expression: byScale(full), returnType: "Default" },
+  };
+}
+
+function styledPoly(st: { fill: string; fillAlpha?: number; line: string; dash?: string; hatch?: string; far?: string }, lit: boolean) {
+  const w = (lit ? 2.4 : 1.2) * 0.75;
+  const layers: any[] = [];
+  const overrides: any[] = [];
+  /*
+    Холоос харагдах тэмдэг: талбайн голд дөрвөлжин, зөвхөн 1:100 000-аас хол (`Size` override;
+    ойроос 0). Хиймэл дагуул дээр жижиг талбай холоос алга болдог байв.
+  */
+  if (st.far && !lit) {
+    layers.push({
+      type: "CIMVectorMarker",
+      primitiveName: "far",
+      enable: true,
+      size: 7,
+      anchorPointUnits: "Relative",
+      frame: { xmin: -5, ymin: -5, xmax: 5, ymax: 5 },
+      markerPlacement: { type: "CIMMarkerPlacementPolygonCenter", method: "OnPolygon", clipAtBoundary: false },
+      markerGraphics: [
+        {
+          type: "CIMMarkerGraphic",
+          geometry: { rings: [[[-5, -5], [-5, 5], [5, 5], [5, -5], [-5, -5]]] },
+          symbol: {
+            type: "CIMPolygonSymbol",
+            symbolLayers: [
+              { type: "CIMSolidStroke", enable: true, width: 1.2, color: cim("#ffffff", 0.95) },
+              { type: "CIMSolidFill", enable: true, color: cim(st.far, 0.95) },
+            ],
+          },
+        },
+      ],
+      scaleSymbolsProportionally: true,
+      respectFrame: true,
+    });
+    overrides.push({
+      type: "CIMPrimitiveOverride",
+      primitiveName: "far",
+      propertyName: "Size",
+      valueExpressionInfo: { type: "CIMExpressionInfo", title: "far", expression: "IIf($view.scale > 100000, 7, 0)", returnType: "Default" },
+    });
+  }
+  if (st.dash) {
+    /* Тасархай зураас бүдэг, нарийн (хэрэглэгч 2026-12-08: "har hureeg arai budeg bolgood nariinhan") */
+    const dw = (lit ? 1.6 : 0.75) * 0.75;
+    layers.push({
+      type: "CIMSolidStroke",
+      primitiveName: "dash",
+      enable: true,
+      width: dw,
+      color: cim(st.dash, 0.6),
+      capStyle: "Butt",
+      joinStyle: "Miter",
+      effects: [{ type: "CIMGeometricEffectDashes", dashTemplate: [5, 1.5], lineDashEnding: "NoConstraint" }],
+    });
+    if (!lit) overrides.push(widthOverride("dash", dw));
+  }
+  /*
+    Бүтэн хүрээ (улсын зөвшөөрөл, өргөдөл) ~1.4px ойроос: 0.9px үед хиймэл дагуулын бор газар
+    дээр уусаж, хөршийн тасархай зураас дарж байв (хэрэглэгч 2026-12-08).
+  */
+  const ew = st.dash ? w * 1.3 : w * 1.55;
+  layers.push({ type: "CIMSolidStroke", primitiveName: "edge", enable: true, width: ew, color: cim(st.line, 1), joinStyle: "Miter", capStyle: "Butt" });
+  if (!lit) overrides.push(widthOverride("edge", ew));
+  if (lit) layers.push({ type: "CIMSolidStroke", enable: true, width: 4.5 * 0.75, color: cim("rgba(255,230,0,.9)"), joinStyle: "Round", capStyle: "Round" });
+  /* Хэвтээ зураас (CMCS-ийн өргөдөл): 1px, 4px тутамд — легендийн зурагтай ижил */
+  if (st.hatch) {
+    const hw = (lit ? 1.4 : 1) * 0.75;
+    layers.push({
+      type: "CIMHatchFill",
+      enable: true,
+      lineSymbol: { type: "CIMLineSymbol", symbolLayers: [{ type: "CIMSolidStroke", primitiveName: "hatch", enable: true, width: hw, color: cim(st.hatch, 1) }] },
+      rotation: 0,
+      separation: 4 * 0.75,
+    });
+    /* Зураас холоос НИМГЭРЭХГҮЙ — тод харагдах ёстой (хэрэглэгч 2026-12-08) */
+  }
+  /* Дүүргэлтгүй тэмдэгт ч бага зэрэг дүүргэлт — дотор нь товшиход сонгогдоно */
+  const a = st.fillAlpha ?? 0.8;
+  layers.push({ type: "CIMSolidFill", enable: true, color: cim(st.fill, lit ? Math.max(a, 0.18) + (a >= 0.8 ? 0.12 : 0) : a) });
+  return {
+    type: "cim",
+    data: { type: "CIMSymbolReference", primitiveOverrides: overrides, symbol: { type: "CIMPolygonSymbol", symbolLayers: layers } },
+  };
+}
+
 export function polySymbol(m: Mode, color: string, lit: boolean) {
+  const st = m.shapeStyles[color];
+  if (st) return styledPoly(st, lit);
   if (m.shapeHollow.includes(color)) {
     /* Нарийн хүрээ, дүүргэлтгүй; сонгосон үед л бүдэг дүүргэлт */
     const layers: any[] = [
@@ -258,6 +367,8 @@ export function lineSymbol(m: Mode, color: string, lit: boolean) {
 
 export function shapeRenderer(m: Mode, colors: string[], sym: (m: Mode, c: string, lit: boolean) => any) {
   const base = m.shapeColor ?? FIREFLY.glow;
+  /* Тусгай тэмдгийн түлхүүр шугамд хамаарахгүй — давхаргын өнгөөр */
+  if (sym === lineSymbol) colors = colors.filter((c) => !m.shapeStyles[c]);
   return {
     type: "unique-value",
     field: "c",

@@ -8,6 +8,7 @@ import { esriModules } from "@/lib/arcgis-sdk";
 import { labelPoints } from "@/lib/extent";
 import type { Family } from "./map-geometry";
 import type { Fire } from "./map-symbols";
+import type { ShapeStyle } from "@/lib/cmcs-symbols";
 import { shapeRenderer, polySymbol, lineSymbol, INVISIBLE, HALO, FONT, sizeByZoom, pointRenderer, pt, clusterSymbol, gradedMultiSymbol } from "./map-symbols";
 import { scaleAt, zoomForScale } from "./map-scale";
 import { col, cleanGeom, familyOf } from "./map-geometry";
@@ -202,6 +203,7 @@ export type ModeInput = {
     outline?: boolean;
     hollow?: string[];
     labelUnique?: boolean;
+    styles?: Record<string, ShapeStyle>;
   };
   firefly?: Fire;
   colors?: ArrayLike<string | undefined>;
@@ -256,6 +258,7 @@ export function modeOf({
     shapeThin: shapes?.edge === "thin",
     shapeHair: shapes?.edge === "hair",
     shapeHollow: shapes?.hollow ?? [],
+    shapeStyles: shapes?.styles ?? {},
     shapeOutline: shapes?.outline !== false,
     shapeLabelUnique: Boolean(shapes?.labelUnique),
     labeled: Boolean(labels),
@@ -747,6 +750,8 @@ export type Mode = {
   shapeHair: boolean;
   /** Эдгээр өнгөтэй олон өнцөгт ДҮҮРГЭЛТГҮЙ, нарийн хүрээтэй */
   shapeHollow: string[];
+  /** `c` түлхүүр → тусгай тэмдэг (CMCS) */
+  shapeStyles: Record<string, ShapeStyle>;
   shapeOutline: boolean;
   shapeLabelUnique: boolean;
   labeled: boolean;

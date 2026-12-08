@@ -21,6 +21,12 @@ export type Basemap = {
    * Нэрс нь MapLibre-ийнх хэвээр; Esri дээр CSS шүүлтүүр (`effect`) болно.
    */
   paint?: { "raster-brightness-max"?: number; "raster-saturation"?: number; "raster-contrast"?: number };
+  /**
+   * Esri-ийн шинэчлэгддэг суурь зураг — растер хавтангийн ОРОНД. Нэр бол `Basemap.fromId`
+   * ("topo-vector"), 32 тэмдэгтийн hex бол ArcGIS Online-ийн вэб газрын зургийн item.
+   * Түлхүүргүй ачаалагдана. Урьдчилсан харагдац (`basemapThumb`) нь растер хавтангаасаа хэвээр.
+   */
+  esriId?: string;
 };
 
 /**
@@ -58,10 +64,16 @@ export const BASEMAPS: Basemap[] = [
   },
   { id: "dark", name: "Dark Gray Canvas", service: "Canvas/World_Dark_Gray_Base", dark: true, maxzoom: 16 },
   { id: "light", name: "Light Gray Canvas", service: "Canvas/World_Light_Gray_Base", dark: false, maxzoom: 16 },
-  { id: "street", name: "Streets", service: "World_Street_Map", dark: false, maxzoom: 17 },
-  { id: "topo", name: "Topographic", service: "World_Topo_Map", dark: false, maxzoom: 17 },
+  { id: "street", name: "Streets", service: "World_Street_Map", dark: false, maxzoom: 17, esriId: "streets-vector" },
+  /*
+    ⚠ VECTOR (хэрэглэгч 2026-12-08: "arcgis online deerh topo basemapiin ub hil zugeer bn harin manai
+    systemiin topo ub hil buruu"). Хуучин растер `World_Topo_Map`-ийг Esri шинэчлэхээ больсон тул
+    Улаанбаатарын хил нь хуучирсан (ягаан тасархай) байв; ArcGIS Online-ийн "Topographic" нь vector.
+  */
+  { id: "topo", name: "Topographic", service: "World_Topo_Map", dark: false, maxzoom: 17, esriId: "topo-vector" },
   { id: "hillshade", name: "Hillshade", service: "Elevation/World_Hillshade", dark: false, maxzoom: 16 },
-  { id: "natgeo", name: "National Geographic", service: "NatGeo_World_Map", dark: false, maxzoom: 16 },
+  /* "National Geographic Style Map" (esri_en) — хуучин растер `NatGeo_World_Map`-ийн хил хуучирсан (хэрэглэгч мөн өдөр) */
+  { id: "natgeo", name: "National Geographic", service: "NatGeo_World_Map", dark: false, maxzoom: 16, esriId: "4afed5cef9734e3eac2f247071b63869" },
 ];
 
 export function basemapTiles(b: Basemap) {
@@ -154,10 +166,16 @@ export function tileLayer(E: Esri, b: Basemap) {
 export function esriBasemaps(E: { Basemap: any; BaseTileLayer: any; TileInfo: any; request: any }, map: any): Map<string, any> {
   if (!map.__basemaps) {
     map.__basemaps = new Map(
-      BASEMAPS.map((b) => [
-        b.id,
-        new E.Basemap({ id: b.id, title: b.name, thumbnailUrl: basemapThumb(b), baseLayers: [tileLayer(E as Esri, b)] }),
-      ]),
+      BASEMAPS.map((b) => {
+        if (b.esriId) {
+          const v = /^[0-9a-f]{32}$/.test(b.esriId) ? new E.Basemap({ portalItem: { id: b.esriId } }) : E.Basemap.fromId(b.esriId);
+          v.id = b.id;
+          v.title = b.name;
+          v.thumbnailUrl = basemapThumb(b);
+          return [b.id, v];
+        }
+        return [b.id, new E.Basemap({ id: b.id, title: b.name, thumbnailUrl: basemapThumb(b), baseLayers: [tileLayer(E as Esri, b)] })];
+      }),
     );
   }
   return map.__basemaps;

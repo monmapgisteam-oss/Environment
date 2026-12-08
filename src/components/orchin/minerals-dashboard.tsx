@@ -26,7 +26,8 @@ import {
   type MapPoints,
 } from "@/components/wells/map";
 import { Bounds } from "@/lib/extent";
-import { rampColor } from "@/lib/tone-ramp";
+import { CMCS_STYLES, cmcsFill, cmcsKind } from "@/lib/cmcs-symbols";
+import { CmcsLegend } from "@/components/map/cmcs-legend";
 import {
   fetchMinerals,
   isExpired,
@@ -170,7 +171,8 @@ export function MineralsDashboard() {
           const id = Number(f.id);
           return {
             ...f,
-            properties: { oid: id, c: rampColor(id - 1), t: code.get(id) ?? "" },
+            /* CMCS-ийн тэмдэг (улсын тусгай зөвшөөрөл) — {@link cmcsKind} */
+            properties: { oid: id, c: cmcsKind(code.get(id)), t: code.get(id) ?? "" },
           };
         }),
     };
@@ -211,6 +213,8 @@ export function MineralsDashboard() {
     зурагтайгаа нэг мөр нэг талбай гэж уншигдана. Төрлийн задаргаа
     шүүлтүүрийн цэсэнд байгаа.
   */
+  const legendCodes = React.useMemo(() => (data ? data.sites.map((x) => x.code) : []), [data]);
+
   const byLicense = React.useMemo<Datum[]>(
     () => shown.map((s) => ({ key: String(s.id), label: s.holder, value: s.ha })),
     [shown],
@@ -392,7 +396,7 @@ export function MineralsDashboard() {
               <PointMap
                 points={NO_POINTS}
                 visible={NO_INDEX}
-                shapes={{ data: shapes, selected: sel }}
+                shapes={{ data: shapes, selected: sel, styles: CMCS_STYLES }}
                 basemap={basemap}
                 onSelect={(oid) => setPicked(sel === oid ? null : oid)}
                 onHover={tip.onHover}
@@ -400,6 +404,8 @@ export function MineralsDashboard() {
                 cluster={false}
               />
               <BasemapGallery value={basemap} onChange={setBasemap} />
+              {/* Зүүн доод буланд, масштабын дээр — зурагтай ижил CMCS-ийн тэмдэг */}
+              <CmcsLegend codes={legendCodes} />
           
               {/*
                 ХӨВӨГЧ ТАЙЛБАР. Хугацаа нь дээд мөрөнд: зөвшөөрөл ХЭЗЭЭ
@@ -465,7 +471,7 @@ export function MineralsDashboard() {
               {/* Мөр товшиход газрын зураг тухайн талбай руу ойртоно */}
               <RowChart
                 data={byLicense}
-                colorOf={(d) => rampColor(Number(d.key) - 1)}
+                colorOf={(d) => cmcsFill(shown.find((x) => String(x.id) === d.key)?.code)}
                 selected={sel == null ? null : String(sel)}
                 onSelect={(k) => setPicked(k == null ? null : Number(k))}
                 format={(v) => num(v)}
@@ -554,7 +560,7 @@ function Timeline({
       <div className="flex min-h-0 flex-1 flex-col divide-y divide-line">
         {sites.map((s) => {
           const dead = isExpired(s, now);
-          const tone = rampColor(s.id - 1);
+          const tone = cmcsFill(s.code);
           const a = s.granted == null ? null : at(s.granted);
           const b = s.expires == null ? null : at(s.expires);
           return (
