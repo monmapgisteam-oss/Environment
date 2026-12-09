@@ -566,6 +566,37 @@ export function AreaChart({
 }) {
   const gid = React.useId().replace(/:/g, "");
   const [hover, setHover] = React.useState<number | null>(null);
+  /* Шошгын мөрийн ба хамгийн урт шошгын бодит өргөн — налуулах шийдвэрт (`tilt`) */
+  const [size, setSize] = React.useState<{ row: number; label: number } | null>(null);
+  const rowEl = React.useRef<HTMLDivElement | null>(null);
+  const measure = React.useCallback(() => {
+    const el = rowEl.current;
+    if (!el) return;
+    /* `offsetWidth` нь CSS `transform`-оос ангид — налсан шошго ч хэвтээ өргөнөө өгнө */
+    let label = 0;
+    for (const t of el.querySelectorAll<HTMLElement>("[data-tick]")) label = Math.max(label, t.offsetWidth);
+    const row = el.clientWidth;
+    setSize((p) => (p && p.row === row && Math.abs(p.label - label) < 0.5 ? p : { row, label }));
+  }, []);
+  const tickRow = React.useCallback(
+    (el: HTMLDivElement | null) => {
+      rowEl.current = el;
+      if (!el) return;
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      measure();
+    },
+    [measure],
+  );
+  /*
+    ⚠ Шошго СОЛИГДОХОД дахин хэмжинэ (2026-12-08): ResizeObserver зөвхөн мөрийн
+    өргөн өөрчлөгдөхөд дуугардаг тул он сэлгэхэд (7 → 12 сар, "12-р сар" урт)
+    хуучин өргөн үлдэж налсан мөр богино хэвээр, шошго картаас халиж байв.
+  */
+  const tickKey = data.map((d, i) => (formatTick ? formatTick(d, i) : d.label)).join("\u0000");
+  React.useLayoutEffect(() => {
+    measure();
+  }, [tickKey, measure]);
 
   const max = Math.max(...data.map((d) => d.value), 1);
   const total = data.reduce((a, d) => a + d.value, 0);
@@ -617,10 +648,18 @@ export function AreaChart({
     тутамд бичигддэг (`tickOf`) — найм ба түүнээс цөөн шошгын хооронд
     хоосон нүд үлддэг тул давхцахгүй, налуулах шаардлагагүй.
   */
+  /*
+    ⚠⚠ БОДИТ ӨРГӨНӨӨР (хэрэглэгч 2026-12-08, ерөнхий үнэлгээний "Шийдвэрлэсэн үнэлгээ, сараар": "doorh sariig
+    naluu bolgo" — 354px баганад долоон "1-р сар" (39px) давхцаж байхад дүрэм нь "8-аас олон цэг" тул хэвтээ
+    үлдэж байв). Мөр ба хамгийн урт шошгыг DOM-оос хэмжинэ. Ирмэгийн шошго ДОТОГШОО эгнэдэг (эхнийх зүүн
+    ирмэгээсээ, хөрш нь голлосон) тул хоёрын завсар нь зай − 1.5 × шошго: тэр нь 6px-ээс бага бол налуулна.
+    Өргөн хэмжигдээгүй (анхны зурагдалт) үед хуучин тоон дүрэм.
+  */
+  const slot = size != null && data.length > 1 ? size.row / (data.length - 1) : null;
   const tilt =
-    data.length > 8 &&
-    ticks.some((t) => t.length >= 4) &&
-    ticks.filter(Boolean).length > 8;
+    slot != null && size!.label > 0
+      ? ticks.filter(Boolean).length > 2 && slot - 1.5 * size!.label < 6
+      : data.length > 8 && ticks.some((t) => t.length >= 4) && ticks.filter(Boolean).length > 8;
 
   return (
     <div className={cn(fill && "flex h-full flex-col")}>
@@ -812,7 +851,16 @@ export function AreaChart({
         баруун тийш, "2020" нь сүүлийнхээс зүүн тийш харагдаж байв. Одоо
         цэгтэй НЭГ байрлалд; эхний, сүүлийн шошго дотогшоо эгнэнэ (халихгүй).
       */}
-      <div className={cn("relative", tilt ? "mt-2 h-7" : "mt-1.5 h-[10px]")}>
+      {/*
+        ⚠ Налсан мөрийн ӨНДӨР хамгийн урт шошгоос (хэрэглэгч 2026-12-08, "cardnaasa
+        hetreed bn"): тогтмол 28px байхад "1-р сар" (39px) 60°-д ~39px босоо эзэлж
+        картын доод ирмэгээс халиж байв. Одоо `label·sin60° + 10·cos60°` + 2px.
+      */}
+      <div
+        ref={tickRow}
+        className={cn("relative", tilt ? "mt-2" : "mt-1.5 h-[10px]")}
+        style={tilt ? { height: Math.ceil((size?.label ?? 26) * 0.866 + 10 * 0.5 + 2) } : undefined}
+      >
         {data.map((d, i) => {
           const last = data.length - 1;
           const edge = tilt || last === 0 ? "-50%" : i === 0 ? "0%" : i === last ? "-100%" : "-50%";
@@ -823,6 +871,7 @@ export function AreaChart({
               style={{ left: `${xs(i)}%`, transform: `translateX(${edge})` }}
             >
               <span
+                data-tick
                 className={cn(
                   "num text-[10px] leading-none whitespace-nowrap transition-colors",
                   active === i ? "text-ink" : "text-ink-3",

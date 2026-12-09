@@ -1122,7 +1122,7 @@ export function DataEditor({
           };
       const res = await e.layer.applyEdits(edit);
       const r = (isNew ? res.addFeatureResults : res.updateFeatureResults)?.[0];
-      if (!r || r.error) throw r?.error ?? new Error("Хадгалагдсангүй");
+      if (!r || r.error) throw r?.error ?? new Error("серверээс хариу ирсэнгүй");
       changed.current = true;
       /* Логт: зассан талбар хуучин → шинэ (шинэд бүгд), геометр хөдөлсөн эсэх */
       logEvent({
@@ -1163,7 +1163,7 @@ export function DataEditor({
     try {
       const res = await e.layer.applyEdits({ deleteFeatures: [{ objectId: draft.oid }] });
       const r = res.deleteFeatureResults?.[0];
-      if (!r || r.error) throw r?.error ?? new Error("Устгагдсангүй");
+      if (!r || r.error) throw r?.error ?? new Error("серверээс хариу ирсэнгүй");
       changed.current = true;
       logEvent({ kind: "edit", scope: source.scope, layer: meta.url, oid: draft.oid, action: "delete", detail: { name: heading, fields: draft.orig } });
       await loadRows(query, meta);

@@ -154,7 +154,21 @@ const TARGETS: Record<string, (tab: string) => EditTarget[]> = {
 
   "nogoon-bus": (tab) => {
     const set = (NOGOON_TABS as Record<string, LayerSet | undefined>)[tab];
-    return set ? fromSet(set) : [];
+    if (!set) return [];
+    /*
+      ⚠⚠ НИЙЛҮҮЛСЭН (ХИЙСВЭР) ДАВХАРГА — ЭХ ДАВХАРГУУД НЬ (2026-12-09, бүх хэлтсийн
+      засварлагчийг шалгахад илэрсэн). "Гадаргын усны бүртгэл" цэсний `gadarga_negtgel`
+      нь порталд БАЙХГҮЙ хийсвэр нэгтгэл (`LayerSet.unions`) тул засварлагч
+      "Service not found" гэж унаж байв. Нэгтгэлийн ЭХ давхаргуудыг жагсаана;
+      Survey123 маягтууд (ArcGIS Online дээрх тооллого — `needsToken` хасна;
+      байгаль хамгаалагчийн аппликейшн — хяналт шалгалт, судалгаа, модны тооллого,
+      хогтой нэг дүрмээр маягтаараа л засагдана) ОРОХГҮЙ.
+    */
+    const parts = set.layers.flatMap((id) => {
+      const u = set.unions?.[id];
+      return u ? u.parts.map((p) => p.layer).filter((l) => !/^service_[0-9a-f]{32}$/.test(l)) : [id];
+    });
+    return fromSet({ ...set, layers: parts, unions: undefined });
   },
 
   "unelgee-uur-amisgal": (tab) =>
