@@ -221,6 +221,37 @@ function toRow(a: Record<string, unknown>): AuditRow | null {
 }
 
 /**
+ * НЭГ БҮРТГЭЛИЙН сүүлийн засвар — засварлагчийн маягтын толгойд "Сүүлд зассан: хэн · хэзээ"
+ * (2026-12-09). Порталын давхаргуудад Esri-ийн засварлагч мөрдөх талбар (`editFieldsInfo`)
+ * БАЙХГҮЙ (82 давхаргыг REST-ээр шалгасан) тул эх сурвалж нь энэ лог. Хүснэгт байхгүй,
+ * уншигдахгүй бол `null` — маягт мөргүй.
+ */
+export async function readLastEdit(layer: string, oid: number): Promise<{ username: string; at: number; action: string | null } | null> {
+  const url = await logTable();
+  if (!url) return null;
+  try {
+    const esc = (v: string) => v.replace(/'/g, "''");
+    const j = await arcgisJson<{ features?: { attributes: Record<string, unknown> }[] }>(
+      `${url}/query?${new URLSearchParams({
+        where: `kind = 'edit' AND layer = '${esc(layer)}' AND ref_oid = ${Math.trunc(oid)}`,
+        outFields: "username,at,action",
+        returnGeometry: "false",
+        orderByFields: "at DESC",
+        resultRecordCount: "1",
+        f: "json",
+      })}`,
+      "Сүүлийн засвар",
+    );
+    const a = j.features?.[0]?.attributes;
+    if (!a) return null;
+    const at = Number(a.at);
+    return { username: String(a.username ?? ""), at: Number.isFinite(at) ? at : 0, action: a.action == null ? null : String(a.action) };
+  } catch {
+    return null;
+  }
+}
+
+/**
  * Сүүлийн `days` хоногийн лог, шинэ нь эхэнд, дээд тал нь 2000 мөр.
  * Огнооны шүүлт татгалзвал (SQL бичиглэл) шүүлтгүй сүүлийн мөрүүд.
  */

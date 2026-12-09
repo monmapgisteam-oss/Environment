@@ -164,11 +164,27 @@ const TARGETS: Record<string, (tab: string) => EditTarget[]> = {
       байгаль хамгаалагчийн аппликейшн — хяналт шалгалт, судалгаа, модны тооллого,
       хогтой нэг дүрмээр маягтаараа л засагдана) ОРОХГҮЙ.
     */
-    const parts = set.layers.flatMap((id) => {
+    return set.layers.flatMap((id) => {
       const u = set.unions?.[id];
-      return u ? u.parts.map((p) => p.layer).filter((l) => !/^service_[0-9a-f]{32}$/.test(l)) : [id];
+      if (!u) return fromSet({ ...set, layers: [id] });
+      /*
+        Нэгтгэлийн ТҮЛХҮҮРТЭЙ тохиргоо (`colorFields`, `valueColors`, `chartSkip` …) эх
+        давхаргад шилжинэ — эс тэгвээс засварлагчийн цэг самбарынх шиг усны төрлөөр биш
+        нэг өнгөтэй гардаг байв (2026-12-09). Давхаргын дугаараар түлхүүрлэсэн обьект
+        бүрийн нэгтгэлийн утгыг эх давхаргын нэр дээр хуулна.
+      */
+      const remap = (to: string): LayerSet => {
+        const o: Record<string, unknown> = { ...set, layers: [to], unions: undefined };
+        for (const [k, v] of Object.entries(o))
+          if (v && typeof v === "object" && !Array.isArray(v) && !(v instanceof RegExp) && id in (v as object))
+            o[k] = { ...(v as Record<string, unknown>), [to]: (v as Record<string, unknown>)[id] };
+        return o as LayerSet;
+      };
+      return u.parts
+        .map((p) => p.layer)
+        .filter((l) => !/^service_[0-9a-f]{32}$/.test(l))
+        .flatMap((l) => fromSet(remap(l)));
     });
-    return fromSet({ ...set, layers: parts, unions: undefined });
   },
 
   "unelgee-uur-amisgal": (tab) =>

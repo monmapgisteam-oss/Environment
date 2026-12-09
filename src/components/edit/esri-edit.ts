@@ -45,7 +45,10 @@ export function reason(e: any): string {
   const text = String(e?.details?.messages?.[0] ?? e?.message ?? "");
   if (code === 498 || code === 499 || /invalid token|token required/i.test(text))
     return "нэвтрэлтийн хугацаа дууссан байна";
-  if (code === 403 || /permission|not authorized/i.test(text)) return "эрх хүрэхгүй байна";
+  /* Порталын эрх — хэлтсийн бүртгэл зөвхөн ӨӨРИЙН давхаргадаа засах эрхтэй (2026-12-08-аас
+     эзэмшил хэлтэст шилжсэн); бусад давхаргад хадгалахад портал татгалзана */
+  if (code === 403 || /permission|not authorized|unauthorized/i.test(text))
+    return "энэ давхаргад засах эрх байхгүй байна — порталын эрхээ шалгана уу";
   return "уншигдсангүй";
 }
 

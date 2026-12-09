@@ -18,6 +18,7 @@ import {
   Plus,
   X,
   PenTool,
+  RotateCcw,
   Pin,
   Search,
   Shapes,
@@ -26,7 +27,9 @@ import {
 } from "lucide-react";
 import { esriModules } from "@/lib/arcgis-sdk";
 import { getToken } from "@/lib/auth";
-import { logEvent } from "@/lib/audit";
+import { logEvent, readLastEdit } from "@/lib/audit";
+import { Attachments } from "./attachments";
+import { BulkEdit } from "./bulk-edit";
 import { getDepartment } from "@/lib/departments";
 import type { EditForm, EditTarget } from "@/lib/edit-targets";
 import { isSystemField, officialLabel } from "@/lib/portal-layers";
@@ -65,8 +68,8 @@ import { DECOR, lookDataOf, lookFor, type Look, type MapProps } from "./looks";
   шинэчлэхэд ЗӨВХӨН өөрчлөгдсөн талбар илгээгдэнэ.
 */
 
-type Kind = "string" | "number" | "integer" | "date" | "select";
-type Field = {
+export type Kind = "string" | "number" | "integer" | "date" | "select";
+export type Field = {
   name: string;
   label: string;
   kind: Kind;
@@ -93,10 +96,25 @@ type Meta = {
   pageSize: number;
   /** Давхаргын БҮХ талбар — "Мөр нэмэх"-д давхардлаас сэргийлнэ */
   allFields: { name: string; alias: string }[];
+  /** Давхарга хавсралт (зураг, файл) дэмждэг эсэх — маягтад "Хавсралт" хэсэг */
+  attachments: boolean;
 };
-type Vert = { lon: string; lat: string };
+/** `p` — олон хэсэгтэй дүрсийн ХЭСГИЙН дугаар (цагираг, зам); өгөөгүй бол 0 */
+type Vert = { lon: string; lat: string; p?: number };
+const partOf = (v: Vert) => v.p ?? 0;
+/** Цэг цагирагийн ДОТОР уу — олон цагирагт дүрсэнд дотор нь орсон цагираг НҮХ (цагийн зүүний эсрэг) */
+function inRing(pt: number[], ring: number[][]): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const [xi, yi] = ring[i], [xj, yj] = ring[j];
+    if (yi > pt[1] !== yj > pt[1] && pt[0] < ((xj - xi) * (pt[1] - yi)) / (yj - yi) + xi) inside = !inside;
+  }
+  return inside;
+}
 /** Шинэ дүрсийн хоосон мөрийн тоо — талбайд дөрвөн булан, шугамд хоёр үзүүр */
 const EMPTY_VERTS: Record<Geo, number> = { point: 0, polygon: 4, polyline: 2 };
+/** Булангийн хүснэгтийн дээд хязгаар — 100 м-ийн зурвас 741 цагираг, 100 мянган оройтой (хүснэгт болохгүй) */
+const VERT_MAX = 400;
 const emptyVerts = (geo: Geo): Vert[] => Array.from({ length: EMPTY_VERTS[geo] }, () => ({ lon: "", lat: "" }));
 
 type Draft = {
@@ -129,6 +147,12 @@ type Draft = {
 };
 
 const TABLE_LIMIT = 500;
+/** Логийн цаг — "2026.12.09 14:32" */
+const stamp = (ms: number) => {
+  const d = new Date(ms);
+  const p = (n: number) => String(n).padStart(2, "0");
+  return `${d.getFullYear()}.${p(d.getMonth() + 1)}.${p(d.getDate())} ${p(d.getHours())}:${p(d.getMinutes())}`;
+};
 /* Баганын тохиргоо — нуусан, тогтоосон; давхарга тус бүрээр `localStorage` */
 type ColPrefs = { hidden: string[]; frozen: string[] };
 const NO_PREFS: ColPrefs = { hidden: [], frozen: [] };
@@ -417,7 +441,16 @@ export function DataEditor({
   const [hover, setHover] = React.useState<number | null>(null);
   const [query, setQuery] = React.useState("");
   const [busy, setBusy] = React.useState(false);
-  const [notice, setNotice] = React.useState<{ ok: boolean; text: string } | null>(null);
+  /* `action` — мэдэгдлийн хажуугийн товч: устгасны дараах "Сэргээх", зэрэг засварын "Дахин унших" */
+  const [notice, setNotice] = React.useState<{ ok: boolean; text: string; action?: { label: string; run: () => void } } | null>(null);
+  /*
+    СҮҮЛД ХЭН, ХЭЗЭЭ ЗАССАН (2026-12-09) — манай логоос ({@link readLastEdit}): порталын давхаргуудад
+    Esri-ийн засварлагч мөрдөх талбар байхгүй. Сонгосон бүртгэл солигдох бүрд асууна; олдохгүй бол мөргүй.
+  */
+  const [lastEdit, setLastEdit] = React.useState<{ oid: number; username: string; at: number } | null>(null);
+  /* ОЛНООР ЗАСАХ — хүснэгтийн чагт (`picks`), баруун маягт (`bulk`) ({@link BulkEdit}) */
+  const [picks, setPicks] = React.useState<Set<number>>(() => new Set());
+  const [bulk, setBulk] = React.useState(false);
   const [errors, setErrors] = React.useState<Record<string, string>>({});
   const [confirmDel, setConfirmDel] = React.useState(false);
   const [confirmEdit, setConfirmEdit] = React.useState(false);
@@ -561,6 +594,7 @@ export function DataEditor({
         count: 0,
         pageSize: layer.sourceJSON?.maxRecordCount || 2000,
         allFields: (layer.fields ?? []).map((f: any) => ({ name: String(f.name), alias: String(f.alias ?? f.name) })),
+        attachments: Boolean(layer.capabilities?.data?.supportsAttachment),
       };
       esri.current = { layer, projectOperator, areaOp, lengthOp, GraphicsLayer, SketchViewModel, Point, Graphic, Polygon, Polyline };
       setMeta(m);
@@ -606,6 +640,15 @@ export function DataEditor({
   const points = React.useMemo(() => (mapData && isPoint ? mapData.points : { oid: [], lon: [], lat: [] }), [mapData, isPoint]);
   const visible = React.useMemo(() => Uint32Array.from(points.oid.map((_, i) => i)), [points]);
   const rowsByOid = React.useMemo(() => new Map(rows.map((r) => [r.oid, r])), [rows]);
+  const draftOid = draft?.oid ?? null;
+  React.useEffect(() => {
+    if (draftOid == null || !meta) return;
+    let alive = true;
+    void readLastEdit(meta.url, draftOid).then((r) => alive && setLastEdit(r ? { oid: draftOid, username: r.username, at: r.at } : null));
+    return () => {
+      alive = false;
+    };
+  }, [draftOid, meta]);
   const lookData = React.useMemo(() => (mapData ? lookDataOf(mapData) : null), [mapData]);
   const zoomDep = look?.zoomAware ? zoom : 0;
   const pointProps = React.useMemo<Partial<MapProps>>(() => {
@@ -738,13 +781,21 @@ export function DataEditor({
     try {
       const w = g.spatialReference?.wkid === 4326 ? g : e.projectOperator.execute(g, { wkid: 4326 });
       const parts: number[][][] = w.type === "polygon" ? w.rings : w.type === "polyline" ? w.paths : [];
-      if (parts.length !== 1) return null;
-      let pts = parts[0];
-      if (w.type === "polygon" && pts.length > 1) {
-        const [a, b] = [pts[0], pts[pts.length - 1]];
-        if (a[0] === b[0] && a[1] === b[1]) pts = pts.slice(0, -1);
-      }
-      return pts.map(([x, y]) => ({ lon: x.toFixed(6), lat: y.toFixed(6) }));
+      if (!parts.length) return null;
+      if (parts.reduce((n, pt) => n + pt.length, 0) > VERT_MAX) return null;
+      /*
+        ОЛОН ХЭСЭГТЭЙ ДҮРС Ч ХҮСНЭГТЭД (2026-12-09, хэрэглэгч: "1-5 hii" — урьд нь
+        "булангуудыг зураг дээр засна" гэж хүснэгт гардаггүй байв): хэсэг бүрийн булан
+        `p` дугаартайгаа цувна, маягтад "Хэсэг N" толгойгоор бүлэглэгдэнэ.
+      */
+      return parts.flatMap((part, p) => {
+        let pts = part;
+        if (w.type === "polygon" && pts.length > 1) {
+          const [a, b] = [pts[0], pts[pts.length - 1]];
+          if (a[0] === b[0] && a[1] === b[1]) pts = pts.slice(0, -1);
+        }
+        return pts.map(([x, y]) => ({ lon: x.toFixed(6), lat: y.toFixed(6), p }));
+      });
     } catch {
       return null;
     }
@@ -757,24 +808,41 @@ export function DataEditor({
       if (!e || !eng) return null;
       const pts = verts.map((v) => [coord(v.lon, ...LON), coord(v.lat, ...LAT)]);
       if (pts.some(([x, y]) => x == null || y == null)) return null;
-      const xy = pts as number[][];
+      /* Хэсэг тус бүрээр (`p`) — нэг хэсэгтэй дүрст ганц бүлэг */
+      const groups = new Map<number, number[][]>();
+      verts.forEach((v, i) => {
+        const k = partOf(v);
+        if (!groups.has(k)) groups.set(k, []);
+        groups.get(k)!.push(pts[i] as number[]);
+      });
       const sr = { wkid: 4326 };
       let g: any;
       if (geo === "polygon") {
-        if (xy.length < 3) return null;
-        /* Shoelace — эерэг бол цагийн зүүний эсрэг, эргүүлнэ */
-        let area = 0;
-        for (let i = 0; i < xy.length; i++) {
-          const [x1, y1] = xy[i];
-          const [x2, y2] = xy[(i + 1) % xy.length];
-          area += x1 * y2 - x2 * y1;
+        const rings: number[][][] = [];
+        for (const xy of groups.values()) {
+          if (xy.length < 3) return null;
+          /* Shoelace — эерэг бол цагийн зүүний эсрэг. Гадна цагираг ЦАГИЙН ЗҮҮНИЙ ДАГУУ;
+             өмнөх цагирагийн дотор бүхэлдээ орсон нь НҮХ — эсрэг чиглэлд */
+          let area = 0;
+          for (let i = 0; i < xy.length; i++) {
+            const [x1, y1] = xy[i];
+            const [x2, y2] = xy[(i + 1) % xy.length];
+            area += x1 * y2 - x2 * y1;
+          }
+          const hole = rings.some((outer) => xy.every((pt) => inRing(pt, outer)));
+          const cw = area <= 0;
+          const ring = cw === !hole ? [...xy] : [...xy].reverse();
+          ring.push(ring[0]);
+          rings.push(ring);
         }
-        const ring = area > 0 ? [...xy].reverse() : [...xy];
-        ring.push(ring[0]);
-        g = new e.Polygon({ rings: [ring], spatialReference: sr });
+        g = new e.Polygon({ rings, spatialReference: sr });
       } else {
-        if (xy.length < 2) return null;
-        g = new e.Polyline({ paths: [xy], spatialReference: sr });
+        const paths: number[][][] = [];
+        for (const xy of groups.values()) {
+          if (xy.length < 2) return null;
+          paths.push(xy);
+        }
+        g = new e.Polyline({ paths, spatialReference: sr });
       }
       try {
         return e.projectOperator.execute(g, eng.view.spatialReference);
@@ -890,6 +958,7 @@ export function DataEditor({
   );
 
   const startNew = React.useCallback(() => {
+    setBulk(false);
     const values: Record<string, string> = {};
     for (const f of meta?.fields ?? []) values[f.name] = "";
     clearSketch();
@@ -972,7 +1041,16 @@ export function DataEditor({
   /* Булангийн цэг — мөр засах, нэмэх, хасах; бүгд бөглөгдмөгц дүрс өөрөө зурагдана */
   const setVert = (i: number, k: keyof Vert, v: string) =>
     setDraft((d) => (d?.verts ? { ...d, verts: d.verts.map((p, j) => (j === i ? { ...p, [k]: v } : p)) } : d));
-  const addVert = () => setDraft((d) => (d?.verts ? { ...d, verts: [...d.verts, { lon: "", lat: "" }] } : d));
+  /* Булан нэмэх — тухайн ХЭСГИЙН сүүлийн булангийн ард */
+  const addVert = (p = 0) =>
+    setDraft((d) => {
+      if (!d?.verts) return d;
+      let at = -1;
+      d.verts.forEach((v, i) => partOf(v) === p && (at = i));
+      const verts = [...d.verts];
+      verts.splice(at + 1, 0, { lon: "", lat: "", p: p || undefined });
+      return { ...d, verts };
+    });
   const commitVerts = React.useCallback(
     (verts: Vert[]) => {
       const e = esri.current;
@@ -1113,6 +1191,43 @@ export function DataEditor({
       const distChanged = Boolean(distField) && draft.dist !== draft.distOrig;
       if (distField && (distChanged || ((isNew || draft.moved) && draft.dist)))
         attrs[distField] = draft.dist ? districtValue(draft.dist, distField, rows) : null;
+      /*
+        ЗЭРЭГ ЗАСВАРЫН ШАЛГАЛТ (2026-12-09): хадгалахын өмнө серверийн ОДООГИЙН утгыг таны
+        нээх үеийн хуулбартай (хүснэгтийн мөр) тулгана — зөрвөл хадгалахгүй, "Дахин унших".
+        Esri-ийн `EditDate` талбар давхаргуудад байхгүй тул талбар тус бүрээр.
+      */
+      if (!isNew && draft.oid != null) {
+        const snap = rowsByOid.get(draft.oid)?.a;
+        if (snap) {
+          const now = await e.layer
+            .queryFeatures({ objectIds: [draft.oid], outFields: ["*"], returnGeometry: false })
+            .then((q: any) => q.features?.[0]?.attributes ?? null)
+            .catch(() => null);
+          if (now) {
+            const norm = (v: unknown) => (v == null || v === "" ? "" : typeof v === "number" ? String(Math.round(v * 1e6) / 1e6) : String(v));
+            const changed = meta.fields.filter((f) => norm(snap[f.name]) !== norm(now[f.name]));
+            if (changed.length) {
+              const who = await readLastEdit(meta.url, draft.oid).catch(() => null);
+              const oid = draft.oid;
+              setNotice({
+                ok: false,
+                text: `Энэ бүртгэлийг таныг нээснээс хойш ${who ? `${who.username} (${stamp(who.at)})` : "өөр хэрэглэгч"} зассан байна — ${changed
+                  .slice(0, 3)
+                  .map((f) => f.label)
+                  .join(", ")}${changed.length > 3 ? ` +${changed.length - 3}` : ""}. Шинэ утгыг уншаад дахин засна уу.`,
+                action: {
+                  label: "Дахин унших",
+                  run: () => {
+                    cancel();
+                    void loadRows(query, meta).then((list) => select(oid, false, list));
+                  },
+                },
+              });
+              return;
+            }
+          }
+        }
+      }
       const edit = isNew
         ? { addFeatures: [new e.Graphic({ attributes: attrs, geometry })] }
         : {
@@ -1156,22 +1271,119 @@ export function DataEditor({
     }
   }
 
+  /*
+    УСТГАСНЫГ СЭРГЭЭХ (хэрэглэгч 2026-12-09: "bugdiin hi" — устгасан бүртгэл сэргээх
+    арга байхгүй байв). Устгахын ӨМНӨ бүртгэлийг бүх атрибут, бүтэн геометртэй нь
+    серверээс татаж барина; "Сэргээх" дарахад ШИНЭ бүртгэл болгон нэмнэ (дугаар нь
+    шинэ — сервер хуучныг буцаадаггүй). Зөвхөн засварлагдах талбарыг илгээнэ:
+    дугаар, globalid, засварлагч мөрдөх талбарыг сервер өөрөө бөглөнө.
+    Нөөц нь ДАРААГИЙН үйлдэл (сонгох, нэмэх, давхарга солих, хаах) хүртэл л.
+  */
+  /** Сэргээхэд илгээх атрибут — дугаар, globalid, засварлагдахгүй талбаргүй */
+  const restorable = (e: NonNullable<typeof esri.current>, m: Meta, g: any) => {
+    const skip = new Set<string>([m.oidField]);
+    for (const f of e.layer.fields ?? []) if (f.editable === false || f.type === "oid" || f.type === "global-id") skip.add(f.name);
+    const attributes: Record<string, unknown> = {};
+    for (const [k, v] of Object.entries(g?.attributes ?? {})) if (!skip.has(k)) attributes[k] = v;
+    return attributes;
+  };
+  const restoreOf = (e: NonNullable<typeof esri.current>, m: Meta, g: any) => async () => {
+    setBusy(true);
+    try {
+      const attributes = restorable(e, m, g);
+      const res = await e.layer.applyEdits({ addFeatures: [new e.Graphic({ attributes, geometry: g.geometry ?? undefined })] });
+      const r = res.addFeatureResults?.[0];
+      if (!r || r.error) throw r?.error ?? new Error("серверээс хариу ирсэнгүй");
+      changed.current = true;
+      logEvent({ kind: "edit", scope: source.scope, layer: m.url, oid: r.objectId, action: "restore", detail: { fields: attributes, restoredFrom: g.attributes?.[m.oidField] } });
+      const list = await loadRows(query, m);
+      await loadMap(m, new AbortController().signal, look).catch(() => undefined);
+      select(r.objectId, false, list);
+      setNotice({ ok: true, text: "Бүртгэл сэргээгдлээ" });
+    } catch (err: any) {
+      setNotice({ ok: false, text: `Сэргээгдсэнгүй: ${reason(err) === "уншигдсангүй" ? (err?.message ?? "алдаа") : reason(err)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /* ОЛНООР ЗАСАХ — чагтласан бүртгэл бүрд ижил атрибут; нэг `applyEdits`, бүртгэл тус бүр логт */
+  const bulkSave = async (attrs: Record<string, unknown>, shown: Record<string, string>) => {
+    const e = esri.current;
+    if (!e || !meta || !picks.size) return;
+    setBusy(true);
+    setNotice(null);
+    const oids = [...picks];
+    try {
+      const res = await e.layer.applyEdits({
+        updateFeatures: oids.map((oid) => new e.Graphic({ attributes: { ...attrs, [meta.oidField]: oid } })),
+      });
+      const results: any[] = res.updateFeatureResults ?? [];
+      const bad = results.filter((r) => !r || r.error);
+      if (bad.length === oids.length) throw bad[0]?.error ?? new Error("серверээс хариу ирсэнгүй");
+      changed.current = true;
+      results.forEach((r, i) => {
+        if (!r || r.error) return;
+        const old = rowsByOid.get(oids[i])?.a ?? {};
+        logEvent({
+          kind: "edit",
+          scope: source.scope,
+          layer: meta.url,
+          oid: oids[i],
+          action: "update",
+          detail: { bulk: oids.length, fields: Object.fromEntries(Object.keys(shown).map((k) => [k, [text(old[k], meta.fields.find((f) => f.name === k)?.kind ?? "string"), shown[k]]])) },
+        });
+      });
+      await loadRows(query, meta);
+      setPicks(new Set());
+      setBulk(false);
+      setNotice({
+        ok: bad.length === 0,
+        text: bad.length ? `${oids.length - bad.length} бүртгэл шинэчлэгдэж, ${bad.length} нь хадгалагдсангүй` : `${oids.length} бүртгэл шинэчлэгдлээ`,
+      });
+    } catch (err: any) {
+      setNotice({ ok: false, text: `Хадгалагдсангүй: ${reason(err) === "уншигдсангүй" ? (err?.message ?? "алдаа") : reason(err)}` });
+    } finally {
+      setBusy(false);
+    }
+  };
+
   async function remove() {
     const e = esri.current;
     if (!e || !draft || draft.oid == null || !meta) return;
     setBusy(true);
     try {
-      const res = await e.layer.applyEdits({ deleteFeatures: [{ objectId: draft.oid }] });
+      const oid = draft.oid;
+      const backup = await e.layer
+        .queryFeatures({ objectIds: [oid], outFields: ["*"], returnGeometry: true })
+        .then((q: any) => q.features?.[0] ?? null)
+        .catch(() => null);
+      const res = await e.layer.applyEdits({ deleteFeatures: [{ objectId: oid }] });
       const r = res.deleteFeatureResults?.[0];
       if (!r || r.error) throw r?.error ?? new Error("серверээс хариу ирсэнгүй");
       changed.current = true;
-      logEvent({ kind: "edit", scope: source.scope, layer: meta.url, oid: draft.oid, action: "delete", detail: { name: heading, fields: draft.orig } });
+      /*
+        Логоос хожим сэргээх ачаалал ({@link src/lib/restore.ts}): засварлагдах атрибут +
+        геометр (давхаргын SR). `detail` 4000 тэмдэгт тул багтахгүй геометрийг хасна
+        (`geometryDropped` — лог хуудсанд "Сэргээх" гарахгүй).
+      */
+      const restore = backup
+        ? (() => {
+            const attributes = restorable(e, meta, backup);
+            const full = { attributes, geometry: backup.geometry?.toJSON?.() ?? null };
+            const base = { name: heading, fields: draft.orig };
+            if (JSON.stringify({ ...base, restore: full }).length <= 3900) return full;
+            const light = { attributes, geometry: null, geometryDropped: true };
+            return JSON.stringify({ ...base, restore: light }).length <= 3900 ? light : undefined;
+          })()
+        : undefined;
+      logEvent({ kind: "edit", scope: source.scope, layer: meta.url, oid, action: "delete", detail: { name: heading, fields: draft.orig, ...(restore ? { restore } : {}) } });
       await loadRows(query, meta);
       await loadMap(meta, new AbortController().signal, look).catch(() => undefined);
       cancel();
-      setNotice({ ok: true, text: "Бүртгэл устгагдлаа" });
+      setNotice({ ok: true, text: "Бүртгэл устгагдлаа", action: backup ? { label: "Сэргээх", run: restoreOf(e, meta, backup) } : undefined });
     } catch (err: any) {
-      setNotice({ ok: false, text: `Устгагдсангүй: ${err?.message ?? "алдаа"}` });
+      setNotice({ ok: false, text: `Устгагдсангүй: ${reason(err) === "уншигдсангүй" ? (err?.message ?? "алдаа") : reason(err)}` });
     } finally {
       setBusy(false);
       setConfirmDel(false);
@@ -1213,6 +1425,8 @@ export function DataEditor({
   };
   const nameOf = (r: Row) => (meta?.displayField && r.a[meta.displayField] != null ? String(r.a[meta.displayField]) : `№ ${r.oid}`);
   const set = (name: string, v: string) => setDraft((d) => (d ? { ...d, values: { ...d.values, [name]: v } } : d));
+  const partCount = draft?.verts ? new Set(draft.verts.map(partOf)).size : 0;
+  const lastPart = draft?.verts?.length ? partOf(draft.verts[draft.verts.length - 1]) : 0;
   const heading = draft ? (isNew ? `Шинэ ${UNIT[geo]}` : nameOf(rowsByOid.get(draft.oid!) ?? { oid: draft.oid!, lon: null, lat: null, a: {} })) : null;
 
   /* Засварлаж буй (түгжээ тайлсан, өөрчлөлттэй) бүртгэлээс өөр бүртгэл рүү
@@ -1244,6 +1458,12 @@ export function DataEditor({
   const tone = getDepartment(source.scope)?.tone;
 
   const switchTarget = (i: number) => {
+    /* "Шинэ бүртгэл нэмэх"-ээр нээгээд юу ч бичээгүй бол дараагийн давхаргад ч нэмэх
+       горим өөрөө нээгдэнэ (2026-12-09) — урьд нь маягт хоосон үлдэж "Цэг нэмэх"
+       хэрэгслийг хэрэглэгч өөрөө олох шаардлагатай байв. Бичсэн зүйлтэй үед `cancel` хэвээр. */
+    if (startAdd && (!draft || (isNew && !dirty))) autoAdd.current = true;
+    setPicks(new Set());
+    setBulk(false);
     cancel();
     setActive(i);
     setStatus("loading");
@@ -1359,6 +1579,24 @@ export function DataEditor({
               <span className="pe-count num">
                 {rows.length < matched ? `${num(rows.length)} / ${num(matched)}` : num(matched)} {UNIT[geo]}
               </span>
+              {picks.size > 0 && meta?.canUpdate && (
+                <span className="pe-bulk-bar">
+                  <button
+                    type="button"
+                    className="pe-bulk-btn"
+                    disabled={busyEditing}
+                    onClick={() => {
+                      cancel();
+                      setBulk(true);
+                    }}
+                  >
+                    <PencilLine size={12} /> Сонгосон {picks.size} бүртгэлийг засах
+                  </button>
+                  <button type="button" className="pe-hidden-chip" onClick={() => setPicks(new Set())}>
+                    <X size={11} /> Сонголт авах
+                  </button>
+                </span>
+              )}
               {meta && (
                 <AddField
                   url={meta.url}
@@ -1390,6 +1628,16 @@ export function DataEditor({
               <table ref={tableRef}>
                 <thead>
                   <tr>
+                    {meta?.canUpdate && (
+                      <th className="pe-check">
+                        <input
+                          type="checkbox"
+                          aria-label="Бүх харагдаж буй бүртгэлийг сонгох"
+                          checked={rows.length > 0 && rows.every((r) => picks.has(r.oid))}
+                          onChange={(e) => setPicks(e.target.checked ? new Set(rows.map((r) => r.oid)) : new Set())}
+                        />
+                      </th>
+                    )}
                     <th className={cn("num", anyFrozen && "is-frozen")}>№</th>
                     {frozenCols.map((f) => (
                       <th key={f.name} className="is-frozen" onContextMenu={colMenu(f)}>
@@ -1414,8 +1662,29 @@ export function DataEditor({
                       data-oid={r.oid}
                       className={cn(draft?.oid === r.oid && "is-picked", hover === r.oid && "is-hot")}
                       onMouseEnter={() => setHover(r.oid)}
-                      onClick={() => !busyEditing && select(r.oid, true)}
+                      onClick={() => {
+                        if (busyEditing) return;
+                        setBulk(false);
+                        select(r.oid, true);
+                      }}
                     >
+                      {meta?.canUpdate && (
+                        <td className="pe-check" onClick={(e) => e.stopPropagation()}>
+                          <input
+                            type="checkbox"
+                            aria-label={`№ ${r.oid} сонгох`}
+                            checked={picks.has(r.oid)}
+                            onChange={(e) =>
+                              setPicks((p) => {
+                                const n = new Set(p);
+                                if (e.target.checked) n.add(r.oid);
+                                else n.delete(r.oid);
+                                return n;
+                              })
+                            }
+                          />
+                        </td>
+                      )}
                       <td className={cn("num", anyFrozen && "is-frozen")}>{r.oid}</td>
                       {frozenCols.map((f) => cell(r, f, true))}
                       {isPoint && <td className="num">{r.lon?.toFixed(6) ?? "—"}</td>}
@@ -1476,7 +1745,9 @@ export function DataEditor({
 
         <Splitter axis="col" body={body} />
         <aside className="pe-form" aria-label="Атрибут">
-          {!draft ? (
+          {bulk && meta ? (
+            <BulkEdit fields={meta.fields} count={picks.size} parse={parse} busy={busy} onSave={bulkSave} onClose={() => setBulk(false)} />
+          ) : !draft ? (
             <div className="pe-idle">
               <div className="hatch pe-idle-box">
                 {isPoint ? <MapPin size={20} strokeWidth={1.5} /> : <Shapes size={20} strokeWidth={1.5} />}
@@ -1487,13 +1758,27 @@ export function DataEditor({
                   {isPoint ? <MapPinPlus size={14} /> : <PenTool size={14} />} {isPoint ? "Цэг нэмэх" : "Дүрс зурах"}
                 </button>
               )}
-              {notice && <p className={cn("pe-notice", notice.ok ? "is-ok" : "is-bad")}>{notice.text}</p>}
+              {notice && (
+                <p className={cn("pe-notice", notice.ok ? "is-ok" : "is-bad")}>
+                  {notice.text}
+                  {notice.action && (
+                    <button type="button" className="pe-undo" disabled={busy} onClick={notice.action.run}>
+                      <RotateCcw size={12} /> {notice.action.label}
+                    </button>
+                  )}
+                </p>
+              )}
             </div>
           ) : (
             <>
               <header className="pe-form-head">
                 <span className="dataset-eyebrow">{isNew ? "ШИНЭ БҮРТГЭЛ" : `БҮРТГЭЛ № ${draft.oid}`}</span>
                 <h3 className="truncate">{heading}</h3>
+                {!isNew && lastEdit && lastEdit.oid === draft.oid && (
+                  <p className="pe-last">
+                    Сүүлд зассан: <strong>{lastEdit.username}</strong> · <span className="num">{stamp(lastEdit.at)}</span>
+                  </p>
+                )}
               </header>
 
               <fieldset className="pe-form-scroll" disabled={draft.locked}>
@@ -1597,8 +1882,19 @@ export function DataEditor({
                           <span />
                         </div>
                         {draft.verts.map((v, i) => (
-                          <div key={i} className="pe-vert">
-                            <span className="num">{i + 1}</span>
+                          <React.Fragment key={i}>
+                            {partCount > 1 && (i === 0 || partOf(draft.verts![i - 1]) !== partOf(v)) && (
+                              <div className="pe-vert-part">
+                                <span>{geo === "polygon" ? "Цагираг" : "Хэсэг"} {partOf(v) + 1}</span>
+                                {i > 0 && (
+                                  <button type="button" className="pe-vert-add" onClick={() => addVert(partOf(draft.verts![i - 1]))}>
+                                    <Plus size={12} /> Булан нэмэх
+                                  </button>
+                                )}
+                              </div>
+                            )}
+                          <div className="pe-vert">
+                            <span className="num">{draft.verts!.slice(0, i).filter((o) => partOf(o) === partOf(v)).length + 1}</span>
                             <input
                               className="num"
                               inputMode="decimal"
@@ -1626,19 +1922,22 @@ export function DataEditor({
                               className="pe-vert-del"
                               title="Булан хасах"
                               aria-label="Булан хасах"
-                              disabled={draft.verts!.length <= (geo === "polygon" ? 3 : 2)}
+                              disabled={draft.verts!.filter((o) => partOf(o) === partOf(v)).length <= (geo === "polygon" ? 3 : 2)}
                               onClick={() => removeVert(i)}
                             >
                               <X size={12} />
                             </button>
                           </div>
+                          </React.Fragment>
                         ))}
-                        <button type="button" className="pe-vert-add" onClick={addVert}>
+                        <button type="button" className="pe-vert-add" onClick={() => addVert(lastPart)}>
                           <Plus size={12} /> Булан нэмэх
                         </button>
                       </div>
                     )}
-                    {!draft.locked && !isNew && draft.verts === null && draft.geom && <p className="pe-place">Олон хэсэгтэй дүрс — булангуудыг зураг дээр засна</p>}
+                    {!draft.locked && !isNew && draft.verts === null && draft.geom && (
+                      <p className="pe-place">Булангийн цэг {VERT_MAX}-аас олон — хэлбэрийг зураг дээр засна</p>
+                    )}
                     {!draft.locked &&
                       (isNew ? (
                         <button type="button" className={cn("pe-pick", mode === "draw" && "is-on")} onClick={redraw}>
@@ -1692,9 +1991,28 @@ export function DataEditor({
                   ))}
                 </div>
               </fieldset>
+              {!isNew && meta?.attachments && draft.oid != null && (
+                <Attachments
+                  esri={esri}
+                  oidField={meta.oidField}
+                  oid={draft.oid}
+                  layerUrl={meta.url}
+                  scope={source.scope}
+                  canEdit={!draft.locked && meta.canUpdate}
+                />
+              )}
 
               <footer className="pe-form-foot">
-                {notice && <p className={cn("pe-notice", notice.ok ? "is-ok" : "is-bad")}>{notice.text}</p>}
+                {notice && (
+                  <p className={cn("pe-notice", notice.ok ? "is-ok" : "is-bad")}>
+                    {notice.text}
+                    {notice.action && (
+                      <button type="button" className="pe-undo" disabled={busy} onClick={notice.action.run}>
+                        <RotateCcw size={12} /> {notice.action.label}
+                      </button>
+                    )}
+                  </p>
+                )}
                 {confirmEdit ? (
                   <div className="pe-warn" role="alertdialog" aria-label="Засварлах сануулга">
                     <p>

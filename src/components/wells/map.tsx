@@ -538,6 +538,14 @@ function WellsMapBody({
     return () => {
       alive = false;
       for (const h of handles) h.remove();
+      /*
+        Давхаргуудыг ЭХЛЭЭД салгана (2026-12-09): ачаалагдаж буй давхаргатай харагдацыг
+        шууд устгахад SDK 4.33 "Uncaught (in promise) … null (reading 'reject' /
+        'openPorts' / 'remove')" гэж консолд шиддэг байв (засварлагч давхарга солиход).
+      */
+      try {
+        view?.map?.removeAll?.();
+      } catch {}
       view?.destroy();
       fitted.current = false;
       engine.current = null;

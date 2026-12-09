@@ -1,7 +1,8 @@
 "use client";
 
 import * as React from "react";
-import { ChevronDown, ChevronRight, Clock3, Eye, KeyRound, LogIn, LogOut, PencilLine, RefreshCw, ScrollText, Search, TableProperties, Users } from "lucide-react";
+import { ChevronDown, ChevronRight, Clock3, Eye, KeyRound, LogIn, LogOut, PencilLine, RefreshCw, RotateCcw, ScrollText, Search, TableProperties, Users } from "lucide-react";
+import { restoreFromLog, restorePayload } from "@/lib/restore";
 import { ACCOUNTS } from "@/lib/access";
 import { readLog, type AuditKind, type AuditRow } from "@/lib/audit";
 import { DEPARTMENTS } from "@/lib/departments";
@@ -32,7 +33,16 @@ const RANGES = [
   { days: 30, label: "30 хоног" },
   { days: 90, label: "90 хоног" },
 ];
-const ACTION: Record<string, string> = { add: "Нэмсэн", update: "Зассан", delete: "Устгасан", "add-field": "Талбар нэмсэн", "delete-field": "Талбар устгасан" };
+const ACTION: Record<string, string> = {
+  add: "Нэмсэн",
+  update: "Зассан",
+  delete: "Устгасан",
+  restore: "Сэргээсэн",
+  attach: "Хавсралт нэмсэн",
+  detach: "Хавсралт устгасан",
+  "add-field": "Талбар нэмсэн",
+  "delete-field": "Талбар устгасан",
+};
 const PAGES: Record<string, string> = { "/": "Ерөнхий самбар", "/analysis": "Дүн шинжилгээ", "/sources": "Өгөгдлийн сан", "/access": "Эрхийн зохицуулалт", "/log": "Лог бүртгэл" };
 
 const dept = (slug: string | null) => DEPARTMENTS.find((d) => d.slug === slug);
@@ -457,10 +467,43 @@ function Detail({ row }: { row: AuditRow }) {
     }
   }
   const fields = parsed && typeof parsed === "object" && "fields" in parsed ? (parsed as { fields?: Record<string, unknown> }).fields : null;
-  const rest = parsed && typeof parsed === "object" ? Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter(([k]) => k !== "fields")) : null;
+  const rest = parsed && typeof parsed === "object" ? Object.fromEntries(Object.entries(parsed as Record<string, unknown>).filter(([k]) => k !== "fields" && k !== "restore")) : null;
+  /* Устгасан бүртгэлийг СЭРГЭЭХ ({@link src/lib/restore.ts}) — ачаалал геометртэйгээ логт байвал */
+  const restore = row.action === "delete" && row.layer ? restorePayload(parsed) : null;
+  const dropped = Boolean(!restore && row.action === "delete" && parsed && typeof parsed === "object" && (parsed as { restore?: { geometryDropped?: boolean } }).restore?.geometryDropped);
   const show = (v: unknown) => (v == null || v === "" ? "—" : typeof v === "object" ? JSON.stringify(v) : String(v));
+  const [restored, setRestored] = React.useState<{ ok: boolean; text: string } | null>(null);
+  const [restoring, setRestoring] = React.useState(false);
+  const doRestore = async () => {
+    if (!restore || !row.layer) return;
+    setRestoring(true);
+    try {
+      const oid = await restoreFromLog(row.layer, row.scope, restore, row.refOid);
+      setRestored({ ok: true, text: `Сэргээгдлээ — шинэ дугаар № ${num(oid)}` });
+    } catch (e) {
+      setRestored({ ok: false, text: `Сэргээгдсэнгүй: ${e instanceof Error ? e.message : "алдаа"}` });
+    } finally {
+      setRestoring(false);
+    }
+  };
   return (
     <div className={styles.detail}>
+      {(restore || dropped) && (
+        <div className={styles.kv}>
+          <span>Устгасан бүртгэл</span>
+          <span>
+            {restored ? (
+              <span className={restored.ok ? "text-moss" : "text-clay"}>{restored.text}</span>
+            ) : restore ? (
+              <button type="button" className="pe-undo" disabled={restoring} onClick={() => void doRestore()}>
+                <RotateCcw size={12} /> {restoring ? "Сэргээж байна…" : "Сэргээх"}
+              </button>
+            ) : (
+              "Геометр нь логт багтаагүй — сэргээх боломжгүй"
+            )}
+          </span>
+        </div>
+      )}
       {row.layer && (
         <div className={styles.kv}>
           <span>Өгөгдлийн эх сурвалж</span>

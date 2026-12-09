@@ -304,6 +304,24 @@
 .pe-notice.is-bad {
   color: var(--clay);
 }
+/* Устгасны дараах "Сэргээх" — мэдэгдлийн мөрөнд, нэг хүрээт товч */
+.pe-undo {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  margin-left: 8px;
+  padding: 2px 8px;
+  border: 1px solid var(--line-2);
+  border-radius: 2px;
+  color: var(--ink);
+  font-size: 11px;
+}
+.pe-undo:hover {
+  background: var(--paper-hi);
+}
+.pe-undo:disabled {
+  opacity: 0.5;
+}
 .pe-split {
   position: relative;
   touch-action: none;
@@ -761,4 +779,190 @@
 .bar-chart-open-ticks .bar-chart-ticks span {
   overflow: visible;
   text-overflow: clip;
+}
+
+/* Олон хэсэгтэй дүрсийн булангийн хүснэгт — хэсгийн толгой (2026-12-09) */
+.pe-vert-part {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  padding: 6px 0 2px;
+  font-size: 10px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--ink-3);
+}
+.pe-vert-part .pe-vert-add {
+  margin: 0;
+}
+
+/* Маягтын толгойн "Сүүлд зассан" мөр (логоос) */
+.pe-last {
+  margin-top: 2px;
+  font-size: 10.5px;
+  color: var(--ink-3);
+}
+.pe-last strong {
+  font-weight: 500;
+  color: var(--ink-2);
+}
+
+/* Хавсралт (засварлагчийн маягт, 2026-12-09) */
+.pe-attach {
+  margin: 10px 10px 0;
+  padding-top: 8px;
+  border-top: 1px solid var(--line);
+}
+.pe-attach > header {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 10px;
+  letter-spacing: 0.08em;
+  color: var(--ink-3);
+}
+.pe-attach ul {
+  margin: 6px 0 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.pe-attach li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pe-attach-open {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 4px 6px;
+  border: 1px solid var(--line);
+  border-radius: 2px;
+  background: var(--paper-2);
+  color: var(--ink);
+  font-size: 11.5px;
+  text-align: left;
+}
+.pe-attach-open:hover {
+  background: var(--paper-hi);
+}
+.pe-attach-open img {
+  width: 36px;
+  height: 36px;
+  object-fit: cover;
+  border-radius: 2px;
+  flex: 0 0 auto;
+}
+.pe-attach-file {
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border-radius: 2px;
+  background: var(--paper-3);
+  color: var(--ink-3);
+  font-size: 9.5px;
+  font-weight: 600;
+  flex: 0 0 auto;
+}
+.pe-attach-name {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.pe-attach-size {
+  color: var(--ink-3);
+  font-size: 10.5px;
+}
+.pe-attach-del {
+  padding: 4px;
+  color: var(--ink-3);
+}
+.pe-attach-del:hover {
+  color: var(--clay);
+}
+.pe-attach-confirm {
+  display: flex;
+  gap: 4px;
+}
+.pe-attach-add {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 6px;
+  padding: 4px 8px;
+  border: 1px dashed var(--line-2);
+  border-radius: 2px;
+  font-size: 11px;
+  color: var(--ink-2);
+  cursor: pointer;
+}
+.pe-attach-add:hover {
+  background: var(--paper-hi);
+}
+.pe-attach-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--ink-3);
+}
+/* Олноор засах — хүснэгтийн чагт, толгойн товч, маягтын талбар */
+.pe-check {
+  width: 26px;
+  text-align: center;
+}
+.pe-check input {
+  accent-color: var(--moss);
+}
+.pe-bulk-bar {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+}
+.pe-bulk-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 3px 8px;
+  border: 1px solid var(--moss);
+  border-radius: 2px;
+  color: var(--moss);
+  font-size: 11px;
+  font-weight: 500;
+}
+.pe-bulk-btn:hover {
+  background: color-mix(in oklab, var(--moss) 12%, transparent);
+}
+.pe-bulk-btn:disabled {
+  opacity: 0.5;
+}
+.pe-bulk-field > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pe-field.pe-bulk-field > span input[type="checkbox"] {
+  /* `.pe-field input` (бүтэн өргөн, хүрээ, зай) чагтанд хүрэхгүй */
+  flex: none;
+  width: 13px;
+  height: 13px;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  accent-color: var(--moss);
+}
+.pe-bulk-field.is-off > span {
+  color: var(--ink-3);
+}
+.pe-bulk-field.is-off input:not([type="checkbox"]),
+.pe-bulk-field.is-off select {
+  opacity: 0.55;
 }
