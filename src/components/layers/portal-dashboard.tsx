@@ -43,6 +43,7 @@ import {
 } from "@/components/charts";
 import { BasemapGallery } from "@/components/map/basemap-gallery";
 import { ecoColors, ecoSymbol } from "@/components/unelgee/eco-symbols";
+import { greenColorFor, greenLegend, greenSymbol } from "@/components/unelgee/green-symbols";
 import { EcoHeader } from "@/components/unelgee/eco-header";
 import {
   countParcelsIn,
@@ -88,6 +89,7 @@ import {
   splitsZones,
   fetchLayerFeatures,
   fetchLayerInfo,
+  statField,
   unitOf,
   type Breakdown,
   type DateAxis,
@@ -203,6 +205,7 @@ function LayersBoard({
 }) {
   const environment = presentation === "environment";
   const eco = set.key === "unelgee-eco";
+  const green = set.key === "unelgee-green";
   const [showCharts, setShowCharts] = React.useState(true);
   /** Давхарга бүрийн тодорхойлолт — эхэнд бүгдийг НЭГ удаа уншина */
   const [infos, setInfos] = React.useState<Record<string, LayerInfo>>({});
@@ -1654,6 +1657,7 @@ function LayersBoard({
       const base = uidBase(id);
       const flat = toneOf(id);
       const palette = palettes[id];
+      const vegetation = green && !palette ? greenColorFor(hit.info) : undefined;
       for (const f of hit.data.shapes.features) {
         /* Шүүлтээс гарсан дүрс ЗУРАГДАХГҮЙ — диаграм ба зураг нэг
            зүйлийг харуулах ёстой */
@@ -1665,7 +1669,7 @@ function LayersBoard({
         const c =
           palette && row
             ? (palette.colors.get(palette.keyOf(row)[0] ?? "") ?? flat)
-            : flat;
+            : vegetation?.(row) ?? flat;
         /* Хоосон шошгыг ОГТ бичихгүй — давхаргын `has t` шүүлт үүнд
            тулгуурладаг тул хоосон мөр ч шошго болж зурагдана */
         const t = labelFor(hit, Number(f.id));
@@ -1679,7 +1683,12 @@ function LayersBoard({
     /* ТОМ нь эхлээд — жижиг нь ДЭЭР нь ({@link shapeSpan}) */
     features.sort((a, b) => shapeSpan(b) - shapeSpan(a));
     return { type: "FeatureCollection", features };
-  }, [views, toneOf, uidBase, palettes]);
+  }, [views, toneOf, uidBase, palettes, green]);
+
+  const vegetationLegend = React.useMemo(
+    () => green ? greenLegend(shapes) : undefined,
+    [green, shapes],
+  );
 
   const points = React.useMemo<{
     at: MapPoints;
@@ -5516,13 +5525,7 @@ function LayersBoard({
                     ? "—"
                     : "…";
             } else if (info) {
-              const f = info.fields.find(
-                (x) =>
-                  /^(Double|Single|Integer|SmallInteger|BigInteger|OID)$/.test(
-                    x.type,
-                  ) &&
-                  (st.field!.test(x.name) || st.field!.test(x.alias)),
-              );
+              const f = statField(info, st.field);
               if (!f) value = "—";
               else if (view) {
                 let sum = 0;
@@ -5928,7 +5931,7 @@ function LayersBoard({
               хэвээр, заавар нь дээр нь хөвнө.
             */}
                 <LayerMap
-                  symbolFor={eco ? ecoSymbol : undefined}
+                  symbolFor={green ? greenSymbol : eco ? ecoSymbol : undefined}
                   scale={set.scale}
                   points={points.at.oid.length ? points.at : NO_POINTS}
                   colors={points.colors ?? undefined}
@@ -6177,7 +6180,7 @@ function LayersBoard({
                               color:
                                 palettes[id]?.colors.get(d.key) ?? toneOf(id),
                             }))
-                          : [
+                          : vegetationLegend?.[id] ?? [
                               {
                                 key: id,
                                 label: hit.info.name,

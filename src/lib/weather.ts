@@ -173,6 +173,12 @@ export type WeatherData = {
   stations: Station[];
   obs: Map<number, Obs>;
   forecast: Map<number, ForecastDay[]>;
+  /**
+   * Ажиглалтын зам (`obs/data/aws`) уншигдаагүй — эх сурвалж 2026-12-18-нөөс
+   * 403 "Access denied" буцааж эхэлсэн. Станцын бүртгэл, урьдчилсан мэдээ хоёр
+   * тусдаа замаас ирдэг тул самбар тэдгээрээрээ ажилласаар байна.
+   */
+  obsMissing: boolean;
 };
 
 /* -------------------------------------------------------------------------- */
@@ -244,7 +250,12 @@ async function get<T>(path: string, signal?: AbortSignal): Promise<T> {
 export async function fetchWeather(signal?: AbortSignal): Promise<WeatherData> {
   const [reg, cur, fc] = await Promise.all([
     get<{ aimag_sum: RawStation[] }>("obs/aimags", signal),
-    get<{ stationAWS: RawObs[] }>("obs/data/aws", signal),
+    /* Ажиглалт ЗААВАЛ БИШ: энэ зам хаагдсан ч станц, урьдчилсан мэдээ
+       гарсаар байх ёстой. Таслалт (abort) нь хэвээр дамжина */
+    get<{ stationAWS: RawObs[] }>("obs/data/aws", signal).catch((e: unknown) => {
+      if (signal?.aborted) throw e;
+      return null;
+    }),
     get<{ foreacast5day_all: RawForecast[] }>("5dayforecastall", signal),
   ]);
 
@@ -254,7 +265,7 @@ export async function fetchWeather(signal?: AbortSignal): Promise<WeatherData> {
     хариултад энэ талбар байхгүй тул практикт бүртгэлийнх л үлдэнэ.
   */
   const coords = new Map<number, { lat: number; lon: number }>();
-  for (const r of cur.stationAWS ?? []) {
+  for (const r of cur?.stationAWS ?? []) {
     const lat = n(r.lat);
     const lon = n(r.lon);
     if (lat != null && lon != null) coords.set(r.sid, { lat, lon });
@@ -277,7 +288,7 @@ export async function fetchWeather(signal?: AbortSignal): Promise<WeatherData> {
     .filter((s): s is Station => s.lat != null && s.lon != null);
 
   const obs = new Map<number, Obs>();
-  for (const r of cur.stationAWS ?? []) {
+  for (const r of cur?.stationAWS ?? []) {
     const pressure = n(r.pst);
     obs.set(r.sid, {
       sid: r.sid,
@@ -320,7 +331,7 @@ export async function fetchWeather(signal?: AbortSignal): Promise<WeatherData> {
     );
   }
 
-  return { fetched: Date.now(), stations, obs, forecast };
+  return { fetched: Date.now(), stations, obs, forecast, obsMissing: cur == null };
 }
 
 /* --------------------------------------------------------------------------

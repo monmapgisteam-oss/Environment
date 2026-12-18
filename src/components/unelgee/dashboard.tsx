@@ -15,7 +15,7 @@ import {
   ScrollText,
   Users,
 } from "lucide-react";
-import { PieChart, type Datum } from "@/components/charts";
+import { AreaChart, PieChart, type Datum } from "@/components/charts";
 import { BasemapGallery } from "@/components/map/basemap-gallery";
 import { MapTip, MapTipRow, useMapTip } from "@/components/map/hover-tip";
 import { FilterBar, FilterMenu, PickList } from "@/components/wells/filter-bar";
@@ -58,7 +58,9 @@ const NO_POINTS: MapPoints = { oid: [], lon: [], lat: [] };
 const NO_INDEX = new Uint32Array(0);
 
 type Dim = "activity" | "landuse" | "district" | "right" | "size";
-type Skip = Dim | "period" | "year";
+type Skip = Dim | "month" | "year";
+
+const decisionMonth = (r: Assessment) => String(r.month ?? "");
 
 const ACTIVITY_LABEL = new Map<string, string>(
   ACTIVITIES.map((a) => [a.id, a.label] as [string, string]),
@@ -111,7 +113,7 @@ export function UnelgeeDashboard() {
   const [district, setDistrict] = React.useState<string | null>(null);
   const [right, setRight] = React.useState<string | null>(null);
   const [size, setSize] = React.useState<string | null>(null);
-  const [period, setPeriod] = React.useState<string | null>(null);
+  const [month, setMonth] = React.useState<string | null>(null);
   /* Бүртгэлийн он — хоёр давхарга нийлсэн (2026-12-18); "Бүртгэлийн
      оноор" бөгжөөс шүүнэ, урьдын 2025 · 2026 сэлгэгчийг орлосон */
   const [year, setYear] = React.useState<string | null>(null);
@@ -124,7 +126,7 @@ export function UnelgeeDashboard() {
     setDistrict(null);
     setRight(null);
     setSize(null);
-    setPeriod(null);
+    setMonth(null);
     setYear(null);
     setPicked(null);
   }, []);
@@ -178,11 +180,11 @@ export function UnelgeeDashboard() {
       if (!s.has("district") && district && r.district !== district) return false;
       if (!s.has("right") && right && r.right !== right) return false;
       if (!s.has("size") && size && String(sizeClass(r.m2)) !== size) return false;
-      if (!s.has("period") && period && r.period !== period) return false;
+      if (!s.has("month") && month && decisionMonth(r) !== month) return false;
       if (!s.has("year") && year && String(r.regYear ?? "") !== year) return false;
       return true;
     },
-    [activity, landuse, district, right, size, period, year],
+    [activity, landuse, district, right, size, month, year],
   );
 
   const filtered = React.useMemo(() => (rows ?? []).filter((r) => passes(r)), [rows, passes]);
@@ -325,28 +327,14 @@ export function UnelgeeDashboard() {
   const landusePick = React.useMemo(() => menuAll("landuse"), [menuAll]);
   const districtPick = React.useMemo(() => menuAll("district"), [menuAll]);
 
-  /* Сарын цуваа — бичлэггүй сар ч суудалтай */
+  /* Бүртгэлийн оны шүүлтийг хадгалж, шийдвэрлэсэн сараар нэгтгэнэ. */
   const monthData = React.useMemo<Datum[]>(() => {
-    const c = new Map<string, number>();
-    let lo = Infinity;
-    let hi = -Infinity;
-    for (const r of rows ?? []) {
-      if (!passesSel(r, "period") || !r.period) continue;
-      c.set(r.period, (c.get(r.period) ?? 0) + 1);
-      const t = Number(r.period.slice(0, 4)) * 12 + Number(r.period.slice(5)) - 1;
-      if (t < lo) lo = t;
-      if (t > hi) hi = t;
-    }
-    if (!Number.isFinite(lo)) return [];
-    const out: Datum[] = [];
-    for (let t = lo; t <= hi; t++) {
-      const y = Math.floor(t / 12);
-      const mo = (t % 12) + 1;
-      const key = `${y}-${String(mo).padStart(2, "0")}`;
-      out.push({ key, label: `${y} оны ${mo}-р сар`, value: c.get(key) ?? 0 });
-    }
-    return out;
-  }, [rows, passesSel]);
+    const counts = count(decisionMonth, "month");
+    return Array.from({ length: 12 }, (_, i) => {
+      const key = String(i + 1);
+      return { key, label: `${key}-р сар`, value: counts.get(key) ?? 0 };
+    });
+  }, [count]);
 
   /** Зургийн тайлбар */
   const legend = React.useMemo<LegendItem[]>(() => {
@@ -390,7 +378,7 @@ export function UnelgeeDashboard() {
     };
   }, [filtered, sel]);
 
-  const anyFilter = Boolean(activity || landuse || district || right || size || period || year);
+  const anyFilter = Boolean(activity || landuse || district || right || size || month || year);
   const focus = React.useMemo<Extent | null>(() => {
     if (!data) return null;
     if (sel != null) {
@@ -425,7 +413,7 @@ export function UnelgeeDashboard() {
     (district ? 1 : 0) +
     (right ? 1 : 0) +
     (size ? 1 : 0) +
-    (period ? 1 : 0) +
+    (month ? 1 : 0) +
     (year ? 1 : 0) +
     (sel != null ? 1 : 0);
 
@@ -514,16 +502,17 @@ export function UnelgeeDashboard() {
         {/* ---- ЗҮҮН: хугацаа, үйл ажиллагааны чиглэл, газрын зориулалт ---- */}
         <div className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto xl:w-(--col-l) xl:shrink-0">
           {/* Сарын талбайн диаграм — хугацаа нь энэ бүртгэлийн цорын ганц тэнхлэг */}
-          <Card className="shrink-0">
+          <Card className="w-full min-w-0 shrink-0">
             <Head title="Шийдвэрлэсэн үнэлгээ, сараар" />
-            <div className="px-3 pt-2 pb-1">
-              <SimpleChart
-                time
+            <div className="min-w-0 px-3 pt-2 pb-3">
+              <AreaChart
+                height={104}
                 data={monthData}
                 unit="үнэлгээ"
-                selected={period}
-                onSelect={setPeriod}
-                formatTick={(d) => `${Number(d.key.slice(5))}-р сар`}
+                selected={month}
+                onSelect={setMonth}
+                formatTick={(d) => d.key}
+                centerTicks
               />
             </div>
           </Card>

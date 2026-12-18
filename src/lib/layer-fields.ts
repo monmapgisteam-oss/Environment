@@ -1,6 +1,4 @@
-
-
-
+import type { LayerInfo } from "./layer-types";
 
 /**
  * Дүрслэлд хэрэггүй талбарууд.
@@ -53,3 +51,11 @@ export function isSystemField(name: string, alias = ""): boolean {
 /** KML-ээс хөрвүүлсэн давхаргын үлдэц талбарууд — утга агуулдаггүй */
 export const KML_NOISE =
   /^(SymbolID|AltMode|Base|Clamped|Extruded|Snippet|PopupInfo|Folder|FolderPath)$/i;
+
+/** Индикатор, газрын зурагт нэг талбарыг нэр эсвэл тайлбараар нь танина. */
+export function statField(info: LayerInfo, pattern: RegExp) {
+  return info.fields.find((field) =>
+    /^(Double|Single|Integer|SmallInteger|BigInteger|OID)$/.test(field.type) &&
+    (pattern.test(field.name) || pattern.test(field.alias)),
+  );
+}

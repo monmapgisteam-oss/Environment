@@ -525,6 +525,7 @@ export function AreaChart({
   selected,
   onSelect,
   formatTick,
+  centerTicks = false,
   unit = "бүртгэл",
   labels = false,
   fill = false,
@@ -535,6 +536,8 @@ export function AreaChart({
   selected?: Selection;
   onSelect?: (key: string | null) => void;
   formatTick?: (d: Datum, i: number) => string;
+  /** Богино шошгыг хэвтээгээр цэг бүрийн доор голлуулна. Хоёр захад хагас шошгоны зай үлдээнэ. */
+  centerTicks?: boolean;
   /** Hover самбарт гарах хэмжих нэгж */
   unit?: string;
   /**
@@ -656,10 +659,11 @@ export function AreaChart({
     Өргөн хэмжигдээгүй (анхны зурагдалт) үед хуучин тоон дүрэм.
   */
   const slot = size != null && data.length > 1 ? size.row / (data.length - 1) : null;
-  const tilt =
+  const tilt = !centerTicks && (
     slot != null && size!.label > 0
       ? ticks.filter(Boolean).length > 2 && slot - 1.5 * size!.label < 6
-      : data.length > 8 && ticks.some((t) => t.length >= 4) && ticks.filter(Boolean).length > 8;
+      : data.length > 8 && ticks.some((t) => t.length >= 4) && ticks.filter(Boolean).length > 8
+  );
 
   return (
     <div className={cn(fill && "flex h-full flex-col")}>
@@ -857,13 +861,13 @@ export function AreaChart({
         картын доод ирмэгээс халиж байв. Одоо `label·sin60° + 10·cos60°` + 2px.
       */}
       <div
-        ref={tickRow}
+        ref={centerTicks ? undefined : tickRow}
         className={cn("relative", tilt ? "mt-2" : "mt-1.5 h-[10px]")}
         style={tilt ? { height: Math.ceil((size?.label ?? 26) * 0.866 + 10 * 0.5 + 2) } : undefined}
       >
         {data.map((d, i) => {
           const last = data.length - 1;
-          const edge = tilt || last === 0 ? "-50%" : i === 0 ? "0%" : i === last ? "-100%" : "-50%";
+          const edge = centerTicks || tilt || last === 0 ? "-50%" : i === 0 ? "0%" : i === last ? "-100%" : "-50%";
           return (
             <span
               key={d.key}

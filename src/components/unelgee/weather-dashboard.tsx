@@ -225,6 +225,26 @@ export function WeatherDashboard() {
 /** Ажиглалттай станц — бүртгэл, сүүлийн заалт, түүний нас */
 type Row = { st: Station; obs: Obs; age: number | null };
 
+/**
+ * Ажиглалтын зам хаагдсан үеийн хоосон заалт (`WeatherData.obsMissing`).
+ * Станц ЖАГСААЛТАД үлдэнэ (сонгох, урьдчилсан мэдээ, зургийн байрлал) —
+ * утга бүр `null`, хугацаагүй.
+ */
+const NO_OBS: Omit<Obs, "sid"> = {
+  at: "",
+  temp: null,
+  feels: null,
+  humidity: null,
+  pressure: null,
+  cloud: null,
+  wind: null,
+  windDir: null,
+  precip: null,
+  snowDepth: null,
+  tmin: null,
+  tmax: null,
+};
+
 function LiveWeather({
   refresh,
   setRefresh,
@@ -318,7 +338,11 @@ function LiveWeather({
     for (const st of data.stations) {
       if (st.aimag !== CAPITAL) continue;
       const obs = data.obs.get(st.sid);
-      if (!obs) continue;
+      if (!obs) {
+        /* Ажиглалтын зам хаагдсан бол станц заалтгүйгээр үлдэнэ */
+        if (data.obsMissing) out.push({ st, obs: { sid: st.sid, ...NO_OBS }, age: null });
+        continue;
+      }
       out.push({ st, obs, age: ageHours(obs.at, now) });
     }
     /* Хотын төв станц түрүүлнэ, бусад нь цагаан толгойн дарааллаар */
@@ -452,7 +476,7 @@ function LiveWeather({
               хасагдсан тул сонгох хэрэгсэл энд шилжив; өндөршил нь
               газрын зургийн хөвөгч тайлбарт хэвээр */}
             <StationPicker rows={rows} sid={sid} onPick={pickStation} />
-            {current ? (
+            {current && !data.obsMissing ? (
               <>
                 <span
                   className={cn(
@@ -470,7 +494,7 @@ function LiveWeather({
               </>
             ) : null}
           </header>
-          {current && (current.age == null || current.age > FRESH_HOURS) ? (
+          {current && !data.obsMissing && (current.age == null || current.age > FRESH_HOURS) ? (
             <p
               role="status"
               className="border-b border-line bg-ochre/10 px-3 py-2 text-[11px] text-ochre"
@@ -499,7 +523,9 @@ function LiveWeather({
           нэмсэн дүн. `fr` нэгж тул дэлгэц өөрчлөгдөхөд харьцаа нь
           хэвээр хуваагдана.
         */}
-          {current ? (
+          {data.obsMissing ? (
+            <Empty text="Ажиглалтын мэдээ хүлээгдэж байна" />
+          ) : current ? (
             /* ⚠⚠ НЭМЭЛТ НҮД (хур тунадас, хамгийн бага/их температур) ирвэл
               НЭГ МӨРӨНД нэмэгдэнэ (хэрэглэгч 2026-11-16: "ene asuudal
               shiidegdeegui ymuu") — баганын жагсаалт нүдний тооноос,
@@ -738,13 +764,17 @@ function LiveWeather({
                 {num(shown.length)} станц
               </span>
             </div>
-            <WindRadar
-              rows={shown}
-              sid={sid}
-              onPick={pickStation}
-              hover={listHover}
-              onHover={setListHover}
-            />
+            {data.obsMissing ? (
+              <Empty text="Ажиглалтын мэдээ хүлээгдэж байна" />
+            ) : (
+              <WindRadar
+                rows={shown}
+                sid={sid}
+                onPick={pickStation}
+                hover={listHover}
+                onHover={setListHover}
+              />
+            )}
           </div>
         </div>
 
@@ -758,6 +788,7 @@ function LiveWeather({
           basemap={basemap}
           onBasemap={setBasemap}
           fetched={now}
+          obsMissing={data.obsMissing}
         />
       </Columns>
 
@@ -795,8 +826,11 @@ function StationMap({
   onBasemap,
   fetched,
   selectedSid,
+  obsMissing,
 }: {
   selectedSid: number;
+  /** Ажиглалт ирээгүй — станцууд утгагүй, нэрээрээ л зурагдана */
+  obsMissing: boolean;
   rows: { st: Station; obs: Obs; age: number | null }[];
   measure: MeasureId;
   onPick: (id: number) => void;
@@ -813,8 +847,8 @@ function StationMap({
   /* Энэ хэмжигдэхүүнийг мэдээлээгүй станцыг ЭНЭ зураг хасна. Жагсаалт
      нь бүтнээрээ үлдэх тул нөгөө зурагт харагдсаар байна */
   const shown = React.useMemo(
-    () => rows.filter((r) => m.of(r.obs) != null),
-    [rows, m],
+    () => (obsMissing ? rows : rows.filter((r) => m.of(r.obs) != null)),
+    [rows, m, obsMissing],
   );
 
   const points = React.useMemo<MapPoints>(
@@ -887,7 +921,8 @@ function StationMap({
           points={points}
           visible={visible}
           labels={labels}
-          values={values}
+          /* Ажиглалтгүй үед тоо бичих зүйл алга — энгийн цэгээр зурна */
+          values={obsMissing ? undefined : values}
           /* Анхны харагдац ҮРГЭЛЖ 1:900 000 (хэрэглэгчийн шийдвэр,
              2026-09-21) — станцын тархалтаас хамаарч өөрчлөгдөхгүй */
           scale={900_000}
@@ -903,7 +938,7 @@ function StationMap({
           onChange={onBasemap}
           placement="top-left"
         />
-        {!shown.length ? (
+        {!shown.length && !obsMissing ? (
           <div className="absolute inset-x-12 top-20 rounded-lg border border-line bg-paper-2 p-4 text-center text-[12px] text-ink-2">
             Энэ хэмжигдэхүүнд тохирох заалт алга. Станцын хайлт, хугацааны
             шүүлтүүрээ өөрчилнө үү.
@@ -914,7 +949,7 @@ function StationMap({
           <MapTip state={tip}>
             <div className="space-y-1 px-2.5 py-2">
               <MapTipRow icon={MapPin} text={hovered.st.name} />
-              <MapTipRow
+              {obsMissing ? null : <MapTipRow
                 icon={Thermometer}
                 text={`${m.label}: ${
                   m.of(hovered.obs) == null
@@ -922,17 +957,17 @@ function StationMap({
                     : `${num(m.of(hovered.obs)!, m.digits)} ${m.unit}`
                 }`}
                 num
-              />
+              />}
               <MapTipRow
                 icon={Mountain}
                 text={`${num(hovered.st.elev)} м`}
                 num
               />
-              <MapTipRow
+              {obsMissing ? null : <MapTipRow
                 icon={Clock}
                 text={ageText(hovered.obs.at, fetched)}
                 num
-              />
+              />}
             </div>
           </MapTip>
         ) : null}
