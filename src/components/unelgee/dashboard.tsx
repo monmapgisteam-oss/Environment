@@ -15,7 +15,7 @@ import {
   ScrollText,
   Users,
 } from "lucide-react";
-import type { Datum } from "@/components/charts";
+import { PieChart, type Datum } from "@/components/charts";
 import { BasemapGallery } from "@/components/map/basemap-gallery";
 import { MapTip, MapTipRow, useMapTip } from "@/components/map/hover-tip";
 import { FilterBar, FilterMenu, PickList } from "@/components/wells/filter-bar";
@@ -29,8 +29,6 @@ import {
 } from "@/components/wells/map";
 import {
   fetchAssessments,
-  ASSESSMENT_YEARS,
-  type AssessmentYear,
   sizeClass,
   ACTIVITIES,
   SIZE_CLASSES,
@@ -39,7 +37,7 @@ import {
 } from "@/lib/assessment";
 import { Bounds } from "@/lib/extent";
 import { spreadRamp } from "@/lib/tone-ramp";
-import { cn, num } from "@/lib/utils";
+import { num } from "@/lib/utils";
 import { Card, Field, Head, MapLegend, Pending, Stat, StatStrip, type LegendItem } from "./ui";
 import { SimpleChart } from "./subject-charts";
 
@@ -60,7 +58,7 @@ const NO_POINTS: MapPoints = { oid: [], lon: [], lat: [] };
 const NO_INDEX = new Uint32Array(0);
 
 type Dim = "activity" | "landuse" | "district" | "right" | "size";
-type Skip = Dim | "period";
+type Skip = Dim | "period" | "year";
 
 const ACTIVITY_LABEL = new Map<string, string>(
   ACTIVITIES.map((a) => [a.id, a.label] as [string, string]),
@@ -80,6 +78,8 @@ const COLOR_MODES = [
 type ColorMode = (typeof COLOR_MODES)[number]["id"];
 
 const FALLBACK = "#67d7e4";
+/** Бүртгэлийн оны бөгжийн өнгө — химийн агуулахын самбартай ижил */
+const YEAR_TONES = ["var(--water)", "var(--data)", "var(--moss)", "var(--ink-3)"];
 
 /**
  * Байгаль орчны ерөнхий үнэлгээний самбар — 2026-09-18-нд ШИНЭЭР
@@ -103,9 +103,6 @@ const FALLBACK = "#67d7e4";
  * зураг, бусад диаграм дагаж хумигдана.
  */
 export function UnelgeeDashboard() {
-  const [year, setYear] = React.useState<AssessmentYear>(
-    ASSESSMENT_YEARS[ASSESSMENT_YEARS.length - 1],
-  );
   const [data, setData] = React.useState<AssessmentData | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -115,6 +112,9 @@ export function UnelgeeDashboard() {
   const [right, setRight] = React.useState<string | null>(null);
   const [size, setSize] = React.useState<string | null>(null);
   const [period, setPeriod] = React.useState<string | null>(null);
+  /* Бүртгэлийн он — хоёр давхарга нийлсэн (2026-12-18); "Бүртгэлийн
+     оноор" бөгжөөс шүүнэ, урьдын 2025 · 2026 сэлгэгчийг орлосон */
+  const [year, setYear] = React.useState<string | null>(null);
   const [picked, setPicked] = React.useState<number | null>(null);
   const [colorMode, setColorMode] = React.useState<ColorMode>("right");
 
@@ -125,30 +125,22 @@ export function UnelgeeDashboard() {
     setRight(null);
     setSize(null);
     setPeriod(null);
+    setYear(null);
     setPicked(null);
   }, []);
-  /* Он солиход шүүлтүүр цэвэрлэгдэнэ — нэг оны чиглэл, зориулалт
-     нөгөөд нь байхгүй байж болно */
-  const pickYear = React.useCallback(
-    (y: AssessmentYear) => {
-      setYear(y);
-      clearAll();
-    },
-    [clearAll],
-  );
   const tip = useMapTip();
   const panel = useMapPanel("left");
   const [basemap, setBasemap] = React.useState<Basemap>(() => defaultBasemap());
 
   React.useEffect(() => {
     const ac = new AbortController();
-    fetchAssessments(year, ac.signal)
+    fetchAssessments(ac.signal)
       .then(setData)
       .catch((e: Error) => {
         if (e.name !== "AbortError") setError(e.message);
       });
     return () => ac.abort();
-  }, [year]);
+  }, []);
 
   const rows = data?.rows;
 
@@ -187,9 +179,10 @@ export function UnelgeeDashboard() {
       if (!s.has("right") && right && r.right !== right) return false;
       if (!s.has("size") && size && String(sizeClass(r.m2)) !== size) return false;
       if (!s.has("period") && period && r.period !== period) return false;
+      if (!s.has("year") && year && String(r.regYear ?? "") !== year) return false;
       return true;
     },
-    [activity, landuse, district, right, size, period],
+    [activity, landuse, district, right, size, period, year],
   );
 
   const filtered = React.useMemo(() => (rows ?? []).filter((r) => passes(r)), [rows, passes]);
@@ -288,6 +281,15 @@ export function UnelgeeDashboard() {
     const m = countAll((r) => String(sizeClass(r.m2)), "size");
     return SIZE_CLASSES.map((s) => ({ key: s.id, label: s.label, value: m.get(s.id) ?? 0 }));
   }, [countAll]);
+
+  /* Бүртгэлийн он — бөгж; хоосон он диаграмд гарахгүй */
+  const yearData = React.useMemo<Datum[]>(() => {
+    const m = count((r) => String(r.regYear ?? ""), "year");
+    m.delete("");
+    return [...m]
+      .map(([k, v]) => ({ key: k, label: `${k} он`, value: v }))
+      .sort((a, b) => a.key.localeCompare(b.key));
+  }, [count]);
 
   /* Шүүлтүүрийн цэс — хэмжээс тус бүрийн жагсаалт */
   const menu = React.useCallback(
@@ -388,7 +390,7 @@ export function UnelgeeDashboard() {
     };
   }, [filtered, sel]);
 
-  const anyFilter = Boolean(activity || landuse || district || right || size || period);
+  const anyFilter = Boolean(activity || landuse || district || right || size || period || year);
   const focus = React.useMemo<Extent | null>(() => {
     if (!data) return null;
     if (sel != null) {
@@ -424,6 +426,7 @@ export function UnelgeeDashboard() {
     (right ? 1 : 0) +
     (size ? 1 : 0) +
     (period ? 1 : 0) +
+    (year ? 1 : 0) +
     (sel != null ? 1 : 0);
 
   return (
@@ -435,26 +438,6 @@ export function UnelgeeDashboard() {
         title="БАЙГАЛЬ ОРЧНЫ НӨЛӨӨЛЛИЙН ЕРӨНХИЙ ҮНЭЛГЭЭ"
         activeCount={activeCount}
         onReset={clearAll}
-        leading={
-          <div className="flex shrink-0 items-center gap-1">
-            {ASSESSMENT_YEARS.map((y) => {
-              const on = year === y;
-              return (
-                <button
-                  key={y}
-                  onClick={() => pickYear(y)}
-                  aria-pressed={on}
-                  className={cn(
-                    "num rounded-xs border px-2.5 py-1 text-[12px] transition-colors",
-                    on ? "border-data/45 bg-data/10 text-ink" : "border-line text-ink-2 hover:border-line-2 hover:text-ink",
-                  )}
-                >
-                  {y}
-                </button>
-              );
-            })}
-          </div>
-        }
       >
         <FilterMenu
           label="Үйл ажиллагааны чиглэл"
@@ -510,7 +493,7 @@ export function UnelgeeDashboard() {
 
       {/* ============ ҮЗҮҮЛЭЛТИЙН ЗУРВАС ============ */}
       <StatStrip>
-        <Stat icon={FileCheck2} label="Ерөнхий үнэлгээ" value={num(stats.n)} sub={`${year} он · ${stats.span}`} />
+        <Stat icon={FileCheck2} label="Ерөнхий үнэлгээ" value={num(stats.n)} sub={stats.span} />
         <Stat icon={Ruler} label="Нийт талбай, га" value={stats.ha.toFixed(1)} />
         <Stat icon={Users} label="Хүсэлт гаргагч" value={num(stats.applicants)} />
         <Stat icon={CalendarRange} label="Сарын дундаж" value={stats.perMonth.toFixed(1)} sub="үнэлгээ / сар" />
@@ -532,9 +515,7 @@ export function UnelgeeDashboard() {
         <div className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto xl:w-(--col-l) xl:shrink-0">
           {/* Сарын талбайн диаграм — хугацаа нь энэ бүртгэлийн цорын ганц тэнхлэг */}
           <Card className="shrink-0">
-            <Head title="Шийдвэрлэсэн үнэлгээ, сараар">
-              <span className="num text-[10.5px] text-ink-3">{year} он</span>
-            </Head>
+            <Head title="Шийдвэрлэсэн үнэлгээ, сараар" />
             <div className="px-3 pt-2 pb-1">
               <SimpleChart
                 time
@@ -656,6 +637,21 @@ export function UnelgeeDashboard() {
         {/* ---- БАРУУН: дүүрэг, эрхийн хэлбэр, талбайн хэмжээ ---- */}
         <div className="flex min-h-0 min-w-0 flex-col gap-2.5 overflow-y-auto xl:w-(--col-r) xl:shrink-0">
           <Card className="shrink-0">
+            <Head title="Бүртгэлийн оноор">
+              <span className="text-[10.5px] text-ink-3">үнэлгээний тоо</span>
+            </Head>
+            <div className="px-3 py-2">
+              <PieChart
+                data={yearData}
+                outlined
+                shares={false}
+                colorOf={(d) => YEAR_TONES[yearData.findIndex((x) => x.key === d.key)] ?? "var(--ink-3)"}
+                selected={year}
+                onSelect={setYear}
+              />
+            </div>
+          </Card>
+          <Card className="shrink-0">
             <Head title="Дүүрэг">
               <span className="text-[10.5px] text-ink-3">үнэлгээний тоо</span>
             </Head>
@@ -696,7 +692,7 @@ export function UnelgeeDashboard() {
       </Columns>
 
       <p className="shrink-0 px-0.5 text-[10.5px] leading-none text-ink-3">
-        Суурь зураг: Esri · Дата: ArcGIS Enterprise · {num(data.rows.length)} нэгж талбар · {year} он
+        Суурь зураг: Esri · Дата: ArcGIS Enterprise · {num(data.rows.length)} нэгж талбар
       </p>
     </div>
   );

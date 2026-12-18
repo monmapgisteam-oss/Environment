@@ -1,4 +1,24 @@
-.org-tasks { container-type: inline-size; }
+.org-tasks { container: org-tasks / inline-size; }
+.plan-diagram-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  min-height: 32px;
+  padding: 5px 10px;
+  border: 1px solid var(--line-2);
+  border-radius: 6px;
+  color: var(--ink-2);
+  font-size: 11px;
+  font-weight: 500;
+  cursor: pointer;
+}
+.plan-diagram-toggle input { width: 14px; height: 14px; accent-color: var(--tone); cursor: pointer; }
+.plan-diagram-toggle:hover, .plan-diagram-toggle:has(:checked) {
+  color: var(--tone);
+  border-color: var(--tone);
+  background: color-mix(in srgb, var(--tone) 7%, var(--paper-2));
+}
+.plan-diagram-toggle:focus-within { outline: 2px solid var(--tone); outline-offset: 2px; }
 .task-panel, .task-drawer {
   --task-good: #98c6aa;
   --task-warning: #e4b563;
@@ -59,7 +79,7 @@
 .task-panel button:focus-visible, .task-panel select:focus-visible, .task-drawer button:focus-visible { outline: 2px solid var(--tone); outline-offset: 2px; }
 
 /* The task list follows its available width beside the organization card. */
-@container (max-width: 740px) {
+@container org-tasks (max-width: 740px) {
   .task-columns { display: none; }
   .task-row { grid-template-columns: 22px minmax(0, 1fr) minmax(94px, .6fr) 14px; gap: 10px; }
   .task-number { grid-column: 1; grid-row: 1; }

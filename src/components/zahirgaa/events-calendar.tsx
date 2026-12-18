@@ -21,6 +21,7 @@ import {
   ChevronLeft,
   ChevronRight,
   ClipboardCheck,
+  Clock3,
   FileText,
   GraduationCap,
   Handshake,
@@ -42,6 +43,7 @@ import {
   type EventRow,
 } from "@/lib/zahirgaa";
 import { cn } from "@/lib/utils";
+import styles from "./overview.module.css";
 
 const WEEKDAYS = [
   "Даваа",
@@ -59,11 +61,15 @@ const pad = (n: number) => String(n).padStart(2, "0");
 /** Орон нутгийн огнооны түлхүүр "2026-10-22" */
 const keyOf = (d: Date) =>
   `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
-const dayLabel = (key: string) => {
-  const [y, m, d] = key.split("-").map(Number);
-  const wd = WEEKDAYS[(new Date(y, m - 1, d).getDay() + 6) % 7];
-  return `${y}.${pad(m)}.${pad(d)}, ${wd}`;
-};
+const weekday = (date: Date) => WEEKDAYS[(date.getDay() + 6) % 7];
+const monthLabel = (y: number, m: number) => `${y} оны ${m + 1}-р сар`;
+
+// Z03 stores a date only. A time at the start of the note is optional.
+function splitNote(note: string) {
+  const match = /^(?:[01]?\d|2[0-3]):[0-5]\d(?=\s|$)/.exec(note.trimStart());
+  if (!match) return { time: "", detail: note };
+  return { time: match[0].padStart(5, "0"), detail: note.trimStart().slice(match[0].length).trimStart() };
+}
 
 /*
   ТӨРӨЛ — өнгө ба тэмдэгтэй (хэрэглэгч 2026-10-22: "төрлөөр өнгө өнгөөр
@@ -93,7 +99,7 @@ const kindOf = (label: string): Kind => {
   );
 };
 /** Дүүргэлт, зураас — эх өнгө; бичвэр, тэмдэг — горимд тохирсон гэрэлтэлт */
-const kindFill = (k: Kind) => `oklch(0.74 0.12 ${k.hue})`;
+const kindFill = (k: Kind) => `oklch(0.63 0.14 ${k.hue})`;
 const kindInk = (k: Kind) =>
   `oklch(var(--value-l) calc(0.12 * var(--value-c)) ${k.hue})`;
 
@@ -133,10 +139,32 @@ const formatDepts = (all: boolean, list: Department[]) =>
 
 type Loaded = { rev: number; rows?: EventRow[]; error?: string };
 
+const DEMO_DAY = "2026-12-18";
+const DEMO_EVENTS: EventRow[] = ([
+  [2, "Хурал", "Шуурхай хурал"],
+  [8, "Сургалт", "Ажлын байрны сургалт"],
+  [11, "Тайлан", "Явцын тайлан"],
+  [15, "Уулзалт", "Хэлтсийн уулзалт"],
+  [18, "Хурал", "Хэлтсийн хурал", "09:30"],
+  [18, "Сургалт", "Аюулгүй ажиллагааны сургалт", "14:00"],
+  [22, "Уулзалт", "Төслийн уулзалт"],
+  [25, "Тайлан", "Жилийн тайлан"],
+  [29, "Хурал", "Нэгдсэн хурал"],
+] as const).map(([day, kind, name, note = ""], i) => ({
+  id: -(i + 1), date: new Date(2026, 11, day, 12).getTime(),
+  kind, name, note, dept: "", status: "",
+}));
+
 export function EventsCalendar() {
   const [rev, setRev] = React.useState(0);
   const [res, setRes] = React.useState<Loaded | null>(null);
   const [editable, setEditable] = React.useState(false);
+  const [today] = React.useState(() => keyOf(new Date()));
+  const [picked, setPicked] = React.useState(DEMO_DAY);
+  const [demoRows, setDemoRows] = React.useState<EventRow[] | null>(DEMO_EVENTS);
+  const demo = demoRows !== null;
+  const rows = demoRows ?? res?.rows;
+  const referenceDay = demo ? DEMO_DAY : today;
 
   React.useEffect(() => {
     const ac = new AbortController();
@@ -156,13 +184,9 @@ export function EventsCalendar() {
     return () => ac.abort();
   }, []);
 
-  /* Өнөөдрийг НЭГ удаа барина — зурагдалт бүрд `new Date()` гидрацыг зөрүүлнэ */
-  const [today] = React.useState(() => keyOf(new Date()));
-  const [month, setMonth] = React.useState(() => {
-    const d = new Date();
-    return { y: d.getFullYear(), m: d.getMonth() };
-  });
-  const [picked, setPicked] = React.useState(today);
+  const selectedDate = new Date(`${picked}T12:00:00`);
+  const year = selectedDate.getFullYear();
+  const month = selectedDate.getMonth();
   /** Маягт: `null` — хаалттай, `id` байхгүй — шинэ, байвал засах */
   const [form, setForm] = React.useState<{
     id?: number;
@@ -171,24 +195,32 @@ export function EventsCalendar() {
   const [busy, setBusy] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
-  const rows = React.useMemo(() => res?.rows ?? [], [res]);
+  const events = React.useMemo(() => (rows ?? [])
+    .flatMap((row) => row.date === null ? [] : [{
+      ...row,
+      day: keyOf(new Date(row.date)),
+      ...splitNote(row.note),
+      category: kindOf(row.kind),
+    }])
+    .sort((a, b) => a.day.localeCompare(b.day) || (a.time || "24:00").localeCompare(b.time || "24:00")), [rows]);
+
   const byDay = React.useMemo(() => {
-    const m = new Map<string, EventRow[]>();
-    for (const r of rows) {
-      if (r.date === null) continue;
-      const k = keyOf(new Date(r.date));
-      m.set(k, [...(m.get(k) ?? []), r]);
+    const map = new Map<string, typeof events>();
+    for (const event of events) {
+      const list = map.get(event.day);
+      if (list) list.push(event);
+      else map.set(event.day, [event]);
     }
-    return m;
-  }, [rows]);
+    return map;
+  }, [events]);
 
   /* Сарын тор: Даваа гарагаас эхэлж, тухайн сарын эзлэх долоо хоног (4–6) —
      тогтмол зургаа байхад хоосон долоо хоног картыг дэмий өндөрсгөж байв */
   const cells = React.useMemo(() => {
-    const first = new Date(month.y, month.m, 1);
+    const first = new Date(year, month, 1);
     const lead = (first.getDay() + 6) % 7;
-    const days = new Date(month.y, month.m + 1, 0).getDate();
-    const start = new Date(month.y, month.m, 1 - lead);
+    const days = new Date(year, month + 1, 0).getDate();
+    const start = new Date(year, month, 1 - lead);
     return Array.from({ length: Math.ceil((lead + days) / 7) * 7 }, (_, i) => {
       const d = new Date(
         start.getFullYear(),
@@ -198,25 +230,20 @@ export function EventsCalendar() {
       return {
         key: keyOf(d),
         day: d.getDate(),
-        inMonth: d.getMonth() === month.m,
+        inMonth: d.getMonth() === month,
+        label: `${d.getFullYear()}.${pad(d.getMonth() + 1)}.${pad(d.getDate())}, ${weekday(d)}`,
       };
     });
-  }, [month]);
+  }, [year, month]);
 
-  const shift = (n: number) =>
-    setMonth(({ y, m }) => {
-      const d = new Date(y, m + n, 1);
-      return { y: d.getFullYear(), m: d.getMonth() };
-    });
-  const goToday = () => {
-    const d = new Date();
-    setMonth({ y: d.getFullYear(), m: d.getMonth() });
-    setPicked(today);
-  };
   const pick = (key: string) => {
     setPicked(key);
     setForm(null);
     setError(null);
+  };
+  const shift = (n: number) => {
+    const last = new Date(year, month + n + 1, 0).getDate();
+    pick(keyOf(new Date(year, month + n, Math.min(selectedDate.getDate(), last))));
   };
 
   const run = async (job: () => Promise<void>) => {
@@ -225,7 +252,7 @@ export function EventsCalendar() {
     try {
       await job();
       setForm(null);
-      setRev((r) => r + 1);
+      if (!demo) setRev((r) => r + 1);
     } catch (e) {
       setError(e instanceof Error ? e.message : String(e));
     } finally {
@@ -233,31 +260,32 @@ export function EventsCalendar() {
     }
   };
 
-  const dayRows = byDay.get(picked) ?? [];
-  const loading = !res || res.rev !== rev;
-  const monthCount = rows.filter((r) => {
-    if (r.date === null) return false;
-    const d = new Date(r.date);
-    return d.getFullYear() === month.y && d.getMonth() === month.m;
-  }).length;
+  const save = async () => {
+    if (!form) return;
+    const { id, input } = form;
+    if (demoRows) {
+      const row = {
+        ...input,
+        id: id ?? Math.min(0, ...demoRows.map((e) => e.id)) - 1,
+        date: new Date(`${input.day}T12:00:00`).getTime(),
+      };
+      setDemoRows([...demoRows.filter((e) => e.id !== id), row]);
+    } else {
+      await saveEvent(input, id);
+    }
+    setPicked(input.day);
+  };
+  const remove = async (id: number) => {
+    if (demoRows) setDemoRows(demoRows.filter((e) => e.id !== id));
+    else await deleteEvent(id);
+  };
 
-  /* Өнөөдрөөс хойшхи арга хэмжээ — сонгосон өдрийнх дээрээ аль хэдийн гарсан тул давтахгүй */
-  const upcoming = React.useMemo(
-    () =>
-      rows
-        .filter(
-          (r) =>
-            r.date !== null &&
-            keyOf(new Date(r.date)) >= today &&
-            keyOf(new Date(r.date)) !== picked,
-        )
-        .sort((x, y) => (x.date ?? 0) - (y.date ?? 0))
-        .slice(0, 6),
-    [rows, today, picked],
-  );
-  const atToday =
-    picked === today &&
-    keyOf(new Date(month.y, month.m, 1)).slice(0, 7) === today.slice(0, 7);
+  const dayRows = byDay.get(picked) ?? [];
+  const loading = !demo && (!res || res.rev !== rev);
+  const monthCount = cells.reduce((sum, c) => sum + (c.inMonth ? byDay.get(c.key)?.length ?? 0 : 0), 0);
+  const visibleHues = new Set(cells.flatMap((c) => byDay.get(c.key)?.map((e) => e.category.hue) ?? []));
+  const legend = [...KINDS, OTHER].filter((kind) => visibleHues.has(kind.hue));
+  const upcoming = events.filter((e) => e.day >= referenceDay && e.day !== picked).slice(0, 6);
   const openNew = () => {
     setError(null);
     setForm({
@@ -271,31 +299,27 @@ export function EventsCalendar() {
       },
     });
   };
-  const jump = (key: string) => {
-    const [y, m] = key.split("-").map(Number);
-    setMonth({ y, m: m - 1 });
-    pick(key);
-  };
 
   return (
-    <Panel className="flex shrink-0 flex-col lg:h-full lg:min-h-0">
+    <Panel className={styles.calendar}>
       <PanelHead
-        title="Байгууллагын арга хэмжээний хөтөлбөр"
+        className={styles.heading}
+        title={<><CalendarDays size={17} aria-hidden />Арга хэмжээний хөтөлбөр</>}
         action={
-          editable && !form ? (
+          editable && !form && !loading ? (
             <button
               type="button"
               onClick={openNew}
-              className="inline-flex items-center gap-1 rounded-xs bg-(--tone) px-2 py-1 text-[11.5px] font-medium text-paper hover:opacity-90"
+              className={styles.action}
             >
-              <Plus size={13} /> Арга хэмжээ нэмэх
+              <Plus size={13} /> {demo ? "Жишээ нэмэх" : "Арга хэмжээ нэмэх"}
             </button>
           ) : undefined
         }
       />
 
       {/* ---- сар солих мөр ---- */}
-      <div className="flex items-center gap-1 border-b border-line px-3 py-2">
+      <div className={styles.month}>
         <button
           type="button"
           aria-label="Өмнөх сар"
@@ -304,9 +328,7 @@ export function EventsCalendar() {
         >
           <ChevronLeft size={16} />
         </button>
-        <span className="num min-w-[128px] text-center text-[13px] font-semibold text-ink">
-          {month.y} оны {month.m + 1}-р сар
-        </span>
+        <strong className="num">{monthLabel(year, month)}</strong>
         <button
           type="button"
           aria-label="Дараагийн сар"
@@ -317,28 +339,43 @@ export function EventsCalendar() {
         </button>
         <button
           type="button"
-          onClick={goToday}
-          disabled={atToday}
+          onClick={() => pick(referenceDay)}
+          disabled={picked === referenceDay}
           className="ml-1 rounded-xs border border-line px-2 py-0.5 text-[11px] text-ink-2 hover:border-line-2 hover:text-ink disabled:opacity-40 disabled:hover:border-line disabled:hover:text-ink-2"
         >
           Өнөөдөр
         </button>
-        <span className="num ml-auto text-[11.5px] text-ink-3">
-          Энэ сард {monthCount} арга хэмжээ
-        </span>
+        <div className={styles.monthCount}>
+          <button
+            type="button"
+            role="switch"
+            aria-checked={demo}
+            disabled={loading || busy || !!form}
+            className={styles.demoToggle}
+            title={demo ? "Жишээг хааж, бодит хөтөлбөрт шилжих" : "Жишээ хөтөлбөр үзэх"}
+            onClick={() => {
+              setDemoRows(demo ? null : DEMO_EVENTS);
+              pick(demo ? today : DEMO_DAY);
+            }}
+          >
+            <span aria-hidden />
+            Жишээ горим
+          </button>
+          <span className="num">Энэ сард {monthCount} арга хэмжээ</span>
+        </div>
       </div>
 
-      {res?.error && !loading ? (
+      {res?.error && !loading && !demo ? (
         <div className="px-4 py-8 text-center text-[12px] text-clay">
           {res.error}
         </div>
       ) : (
-        <div className="grid lg:min-h-0 lg:flex-1 lg:grid-cols-[minmax(0,1fr)_212px] 2xl:grid-cols-[minmax(0,1fr)_248px]">
+        <div className={styles.schedule}>
           {/* ---- сарын тор ---- */}
           <div
-            className={cn("p-3 transition-opacity lg:flex lg:min-h-0 lg:flex-col lg:p-2.5", loading && "opacity-60")}
+            className={cn(styles.monthBody, loading && "opacity-60")}
           >
-            <div className="grid grid-cols-7 pb-1.5">
+            <div className={styles.weekdays}>
               {WEEKDAYS.map((w, i) => (
                 <span
                   key={w}
@@ -347,17 +384,16 @@ export function EventsCalendar() {
                     i >= 5 ? "text-ink-3/70" : "text-ink-3",
                   )}
                 >
-                  {w}
+                  <span>{w}</span><span>{w.slice(0, 2)}</span>
                 </span>
               ))}
             </div>
-            <div className="grid grid-cols-7 gap-px overflow-hidden rounded-xs border border-line bg-line lg:min-h-0 lg:flex-1 lg:auto-rows-[minmax(0,1fr)]">
+            <div className={styles.days}>
               {cells.map((c, i) => {
                 const evs = byDay.get(c.key) ?? [];
                 const on = c.key === picked;
-                const isToday = c.key === today;
+                const isToday = c.key === referenceDay;
                 const weekend = i % 7 >= 5;
-                /* Гурав ба түүнээс олон бол хоёрыг нь нэрлээд үлдсэнийг тоогоор */
                 const shown = evs.length > 3 ? evs.slice(0, 2) : evs;
                 return (
                   <button
@@ -365,85 +401,48 @@ export function EventsCalendar() {
                     type="button"
                     onClick={() => pick(c.key)}
                     aria-pressed={on}
-                    aria-label={dayLabel(c.key)}
-                    className={cn(
-                      "flex min-h-[64px] min-w-0 flex-col gap-0.5 overflow-hidden p-1 text-left transition-colors hover:bg-paper-hi lg:min-h-0",
-                      weekend ? "bg-paper-3" : "bg-paper-2",
-                      on &&
-                        "bg-paper-hi shadow-[inset_0_0_0_1.5px_var(--tone)]",
-                    )}
+                    aria-current={isToday ? "date" : undefined}
+                    aria-label={evs.length ? `${c.label}, ${evs.length} арга хэмжээ` : c.label}
+                    title={evs.length ? evs.map((e) => [e.time, e.name].filter(Boolean).join(" ")).join("\n") : undefined}
+                    className={cn(styles.day, weekend && styles.weekend, !c.inMonth && styles.outside)}
                   >
-                    <span
-                      className={cn(
-                        "num flex h-5 min-w-5 items-center justify-center self-start rounded-xs px-1 text-[11px]",
-                        c.inMonth ? "text-ink-2" : "text-ink-3/50",
-                        on && c.inMonth && "font-semibold text-ink",
-                        isToday && "bg-(--tone) font-semibold text-paper",
-                      )}
-                    >
-                      {c.day}
-                    </span>
-                    <span
-                      className={cn(
-                        "flex min-w-0 flex-col gap-0.5",
-                        !c.inMonth && "opacity-50",
-                      )}
-                    >
-                      {shown.map((e) => {
-                        const k = kindOf(e.kind);
-                        return (
-                          <span
-                            key={e.id}
-                            title={e.kind ? `${k.label} · ${e.name}` : e.name}
-                            className="line-clamp-4 rounded-[2px] border-l-2 px-1 py-px text-[10px] leading-[13px] break-words text-ink lg:line-clamp-2 lg:[@media(max-height:900px)]:[display:block] lg:[@media(max-height:900px)]:[-webkit-line-clamp:none] lg:[@media(max-height:900px)]:[white-space:nowrap] lg:[@media(max-height:900px)]:[text-overflow:ellipsis]"
-                            style={{
-                              borderColor: kindFill(k),
-                              background: `color-mix(in oklab, ${kindFill(k)} 18%, transparent)`,
-                            }}
-                          >
-                            {/* Тэмдэг нь бичвэрийн урсгал дотор — нүдний бүтэн өргөнийг
-                                бичвэр эзэлж, үг дундуур тасрахгүй (дөрвөн мөрөөр хязгаар) */}
-                            <k.icon
-                              size={10}
-                              strokeWidth={2}
-                              className="mr-0.5 inline-block align-[-1px]"
-                              style={{ color: kindInk(k) }}
-                            />
-                            {e.name}
-                          </span>
-                        );
-                      })}
-                      {evs.length > 3 ? (
-                        <span className="num px-1 text-[10px] leading-[13px] text-ink-3">
-                          +{evs.length - 2}
-                        </span>
-                      ) : null}
+                    <span className={cn("num", styles.dayNumber)}>{c.day}</span>
+                    <span className={styles.events} aria-hidden>
+                      {shown.map((e) => (
+                        <span key={e.id} className={styles.dot} style={{ background: kindFill(e.category) }} />
+                      ))}
+                      {evs.length > shown.length && <span>+{evs.length - shown.length}</span>}
                     </span>
                   </button>
                 );
               })}
             </div>
+            {legend.length > 0 && (
+              <ul className={styles.legend}>
+                {legend.map((kind) => (
+                  <li key={kind.label}>
+                    <span className={styles.dot} style={{ background: kindFill(kind) }} />
+                    {kind.label}
+                  </li>
+                ))}
+              </ul>
+            )}
           </div>
 
           {/* ---- сонгосон өдөр ба удахгүй болох ---- */}
-          <div className="relative border-t border-line lg:border-t-0 lg:border-l">
+          <div className={styles.agenda}>
             {/* Өндрийг сарын тор тогтооно: баган дотроо гүйнэ, торыг сунгахгүй */}
             <div className="flex flex-col lg:absolute lg:inset-0">
-              <div className="flex items-baseline justify-between gap-2 border-b border-line px-3 py-2.5">
-                <span className="num text-[12.5px] font-semibold text-ink">
-                  {dayLabel(picked)}
-                </span>
-                {dayRows.length ? (
-                  <span className="num text-[11px] text-ink-3">
-                    {dayRows.length} арга хэмжээ
-                  </span>
-                ) : null}
+              <div className={styles.dateHeading} aria-live="polite">
+                <b>{weekday(selectedDate)}</b>
+                <span>{monthLabel(year, month)}</span>
               </div>
 
               {form ? (
                 <EventForm
                   value={form.input}
-                  kinds={[...new Set(rows.map((r) => r.kind).filter(Boolean))]}
+                  kinds={[...new Set((rows ?? []).map((r) => r.kind).filter(Boolean))]}
+                  demo={demo}
                   busy={busy}
                   error={error}
                   editing={form.id !== undefined}
@@ -452,58 +451,39 @@ export function EventsCalendar() {
                     setForm(null);
                     setError(null);
                   }}
-                  onSave={() => run(() => saveEvent(form.input, form.id))}
+                  onSave={() => run(save)}
                 />
               ) : (
-                <div className="min-h-0 flex-1 overflow-y-auto">
+                <div key={picked} className="min-h-0 flex-1 overflow-y-auto">
                   {dayRows.length ? (
-                    <ul className="divide-y divide-line">
+                    <ul className={styles.entries}>
                       {dayRows.map((e) => (
                         <li
                           key={e.id}
-                          className="group px-3 py-2.5"
-                          style={
-                            {
-                              "--g": kindFill(kindOf(e.kind)),
-                              "--gi": kindInk(kindOf(e.kind)),
-                            } as React.CSSProperties
-                          }
+                          className={cn("group", styles.entry)}
+                          style={{ borderColor: kindFill(e.category) }}
                         >
-                          <div className="flex items-start gap-2">
-                            {React.createElement(kindOf(e.kind).icon, {
-                              size: 14,
-                              strokeWidth: 1.8,
-                              className: "mt-[2px] shrink-0 text-(--gi)",
-                            })}
+                          <div className="flex items-start gap-1">
                             <div className="min-w-0 flex-1">
-                              <div className="text-[12.5px] leading-snug font-medium text-ink">
+                              <div className={styles.eventLabel} style={{ color: kindInk(e.category) }}>
+                                {e.time ? <><Clock3 size={13} aria-hidden />{e.time}</> : <><e.category.icon size={14} aria-hidden />{e.category.label}</>}
+                              </div>
+                              <div className="mt-1 text-[13px] leading-snug font-semibold text-ink">
                                 {e.name}
                               </div>
-                              {/* Төрөл, төлөв, хэлтэс — энгийн бичвэр (хэрэглэгч 2026-10-22:
-                                  "энэ хэсгийг энгийн болго"); өнгө нь зөвхөн тэмдэгт */}
-                              {[
-                                e.kind && kindOf(e.kind).label,
-                                e.status,
-                                e.dept && deptText(e.dept),
-                              ].some(Boolean) ? (
+                              {(e.time || e.status || e.dept) && (
                                 <div
-                                  className="mt-0.5 text-[11px] leading-snug text-ink-3"
+                                  className="mt-1 text-[11px] leading-snug text-ink-3"
                                   title={e.dept ? deptTitle(e.dept) : undefined}
                                 >
-                                  {[
-                                    e.kind && kindOf(e.kind).label,
-                                    e.status,
-                                    e.dept && deptText(e.dept),
-                                  ]
-                                    .filter(Boolean)
-                                    .join(" · ")}
+                                  {[e.time && e.kind, e.status, e.dept && deptText(e.dept)].filter(Boolean).join(" · ")}
                                 </div>
-                              ) : null}
-                              {e.note ? (
+                              )}
+                              {e.detail && (
                                 <div className="mt-1 text-[11.5px] leading-snug text-ink-2">
-                                  {e.note}
+                                  {e.detail}
                                 </div>
-                              ) : null}
+                              )}
                             </div>
                             {editable ? (
                               <div className="flex shrink-0 gap-0.5 opacity-60 transition-opacity group-hover:opacity-100">
@@ -539,7 +519,7 @@ export function EventsCalendar() {
                                         `"${e.name}" арга хэмжээг устгах уу?`,
                                       )
                                     )
-                                      void run(() => deleteEvent(e.id));
+                                      void run(() => remove(e.id));
                                   }}
                                   className="rounded-xs p-1 text-ink-3 hover:bg-paper-hi hover:text-clay"
                                 >
@@ -552,15 +532,16 @@ export function EventsCalendar() {
                       ))}
                     </ul>
                   ) : (
-                    <div className="px-3 py-3.5 text-[12px] text-ink-3">
+                    <div className={styles.empty}>
+                      <CalendarDays size={21} strokeWidth={1.5} aria-hidden />
                       Энэ өдөр арга хэмжээ бүртгэгдээгүй байна
-                      {editable ? (
+                      {editable && !loading ? (
                         <button
                           type="button"
                           onClick={openNew}
-                          className="mt-2 flex items-center gap-1 text-[11.5px] text-(--tone) hover:underline"
+                          className={styles.addDay}
                         >
-                          <Plus size={12} /> Энэ өдөрт нэмэх
+                          <Plus size={12} /> {demo ? "Жишээ нэмэх" : "Энэ өдөрт нэмэх"}
                         </button>
                       ) : null}
                     </div>
@@ -573,42 +554,20 @@ export function EventsCalendar() {
 
                   {/* Удахгүй болох — өнөөдрөөс хойшхи эхний зургаа; товшиход тэр өдөр рүү очно */}
                   <div className="border-t border-line">
-                    <div className="eyebrow px-3 pt-2.5 pb-1.5">
+                    <div className={styles.upcoming}>
                       Удахгүй болох
                     </div>
                     {upcoming.length ? (
                       <ul className="pb-2">
-                        {upcoming.map((e) => {
-                          const k = keyOf(new Date(e.date ?? 0));
-                          return (
-                            <li key={e.id}>
-                              <button
-                                type="button"
-                                onClick={() => jump(k)}
-                                className={cn(
-                                  "flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-paper-hi",
-                                  k === picked && "bg-paper-hi",
-                                )}
-                              >
-                                <span className="num w-9 shrink-0 text-[11px] text-ink-3">
-                                  {k.slice(5).replace("-", ".")}
-                                </span>
-                                {React.createElement(kindOf(e.kind).icon, {
-                                  size: 12,
-                                  strokeWidth: 1.8,
-                                  className: "shrink-0",
-                                  style: { color: kindInk(kindOf(e.kind)) },
-                                })}
-                                <span
-                                  className="truncate text-[12px] text-ink-2"
-                                  title={e.name}
-                                >
-                                  {e.name}
-                                </span>
-                              </button>
-                            </li>
-                          );
-                        })}
+                        {upcoming.map((e) => (
+                          <li key={e.id}>
+                            <button type="button" onClick={() => pick(e.day)} className={styles.future}>
+                              <span className="num">{e.day.slice(5).replace("-", ".")}</span>
+                              <span className={styles.dot} style={{ background: kindFill(e.category) }} />
+                              <span className="truncate" title={e.name}>{e.name}</span>
+                            </button>
+                          </li>
+                        ))}
                       </ul>
                     ) : (
                       <div className="px-3 pb-3 text-[11.5px] text-ink-3">
@@ -631,6 +590,7 @@ export function EventsCalendar() {
 function EventForm({
   value,
   kinds,
+  demo,
   busy,
   error,
   editing,
@@ -640,6 +600,7 @@ function EventForm({
 }: {
   value: EventInput;
   kinds: string[];
+  demo: boolean;
   busy: boolean;
   error: string | null;
   editing: boolean;
@@ -668,6 +629,7 @@ function EventForm({
         if (ok && !busy) onSave();
       }}
     >
+      {demo && <p className="text-[11px] text-ink-2">Жишээ горимд өөрчлөлт мэдээллийн санд хадгалагдахгүй.</p>}
       <label>
         <span className={label}>Арга хэмжээний нэр</span>
         <input
@@ -728,6 +690,7 @@ function EventForm({
         <textarea
           rows={2}
           value={value.note}
+          placeholder="09:30 Хурлын танхим"
           onChange={set("note")}
           className={cn(field, "resize-none")}
         />

@@ -1,9 +1,15 @@
 /**
  * Хяналтын хэлтэс — химийн хорт, аюултай бодисын агуулах.
  *
- * ХОЁР ЖИЛ, ХОЁР ТУСДАА БҮРТГЭЛ:
- *   2023  `Химийн_184_агуулах_2023` — 184 агуулах, 1,976,656 тн
- *   2024  `Химийн_20_агуулах_2024`  —  20 агуулах,   164,477 тн
+ * ХОЁР ЖИЛ, НЭГ ДАВХАРГА (2026-12-18-ноос): `Химийн_бодисын_агуулах`,
+ * `он` талбараар (SmallInteger) ялгагдана:
+ *   2023 — 184 агуулах, 1,976,656 тн
+ *   2024 —  20 агуулах,   164,477 тн
+ * Урьд нь `Химийн_184_агуулах_2023` (давхарга 0), `Химийн_20_агуулах_2024`
+ * (давхарга 1) гэж тусдаа байсан — талбарууд нь ЯГ ижил (2023-ийн хоосон
+ * `test`-ээс бусад) тул хэрэглэгчийн шийдвэрээр нэгтгэв; атрибут, координат
+ * 204/204 таарсныг шалгасан. ⚠ Хуучин хоёр үйлчилгээ порталд НӨӨЦ болж
+ * үлдсэн — устгахгүй, засварлахгүй.
  *
  * Гэрчилгээний дугаар нь хоёр жилд ОГТ давхцахгүй (2023: 2363–, 2024:
  * 2597–) тул эдгээр нь нэг бүртгэлийн шинэчлэл БИШ, тухайн жилд олгосон
@@ -21,18 +27,11 @@ import { HOSTING } from "@/lib/portal";
 export const CHEMICAL_YEARS = [2023, 2024] as const;
 export type ChemicalYear = (typeof CHEMICAL_YEARS)[number];
 
-/* ⚠ Давхаргын дугаар 0 БИШ: 2023 нь 0, 2024 нь 1. Шинэ портал дээр
-   үйлчилгээ бүр нэг дараалалтай нийтлэгдсэн. Нэр нь кирилл тул хаягт
-   кодчилол ЗААВАЛ. */
-const LAYER: Record<ChemicalYear, { name: string; index: number }> = {
-  2023: { name: "Химийн_184_агуулах_2023", index: 0 },
-  2024: { name: "Химийн_20_агуулах_2024", index: 1 },
-};
+/* Нэр нь кирилл тул хаягт кодчилол ЗААВАЛ. */
+export const CHEMICAL_SERVICE = `${HOSTING}/Hosted/${encodeURIComponent("Химийн_бодисын_агуулах")}/FeatureServer/0`;
 
-export function chemicalService(year: ChemicalYear) {
-  const l = LAYER[year];
-  return `${HOSTING}/Hosted/${encodeURIComponent(l.name)}/FeatureServer/${l.index}`;
-}
+/** Он ялгах талбар — шинэ бүртгэлд засварлагч дээр бөглөнө */
+export const CHEMICAL_YEAR_FIELD = "он";
 
 /* --------------------------------------------------------------------------
    ЗӨВШӨӨРЛИЙН ЭРХ
@@ -385,6 +384,8 @@ function normalStorage(raw: string) {
 /* -------------------------------------------------------------------------- */
 
 export type Warehouse = {
+  /** Бүртгэлийн он (`он` талбар). Бөглөгдөөгүй бол `null` */
+  year: number | null;
   oid: number;
   /** Аж ахуйн нэгжийн нэр */
   company: string;
@@ -435,7 +436,6 @@ export type Warehouse = {
 };
 
 export type ChemicalData = {
-  year: ChemicalYear;
   rows: Warehouse[];
   points: { oid: number[]; lon: number[]; lat: number[] };
   /** Бодис бүр хэдэн агуулахад бүртгэгдсэн — тоо буурахаар */
@@ -452,12 +452,13 @@ function str(v: unknown) {
   return typeof v === "string" ? v.trim() : "";
 }
 
-export async function fetchChemicals(
-  year: ChemicalYear,
-  signal?: AbortSignal,
-): Promise<ChemicalData> {
+/**
+ * Хоёр оны бүртгэлийг ХАМТ татна (хэрэглэгч 2026-12-18: "2024 2023 data niilj haragdaad … onoor shuugeed") —
+ * он нь мөр бүрийн `year`; самбар оноор шүүнэ (бөгж диаграм).
+ */
+export async function fetchChemicals(signal?: AbortSignal): Promise<ChemicalData> {
   const url =
-    `${chemicalService(year)}/query?` +
+    `${CHEMICAL_SERVICE}/query?` +
     new URLSearchParams({
       where: "1=1",
       outFields: "*",
@@ -503,8 +504,10 @@ export async function fetchChemicals(
           .map(parseItem)
       : substances.map((name) => ({ name, qty: null }));
 
+    const yearRaw = Number(p[CHEMICAL_YEAR_FIELD]);
     rows.push({
       oid,
+      year: Number.isFinite(yearRaw) && yearRaw > 0 ? yearRaw : null,
       company: str(p["аж_ахуйн_нэгжийн_нэр"]) || "Нэр бүртгэгдээгүй",
       place: str(p["байршил"]),
       district: str(p["дүүрэг"]),
@@ -550,5 +553,5 @@ export async function fetchChemicals(
     .map(([name, n]) => ({ name, group: classifySubstance(name), n }))
     .sort((a, b) => b.n - a.n || a.name.localeCompare(b.name, "mn"));
 
-  return { year, rows, points, substanceIndex };
+  return { rows, points, substanceIndex };
 }

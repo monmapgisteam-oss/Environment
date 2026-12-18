@@ -42,6 +42,8 @@ import {
   type Datum,
 } from "@/components/charts";
 import { BasemapGallery } from "@/components/map/basemap-gallery";
+import { ecoColors, ecoSymbol } from "@/components/unelgee/eco-symbols";
+import { EcoHeader } from "@/components/unelgee/eco-header";
 import {
   countParcelsIn,
   PARCEL_CUT_LABELS,
@@ -136,6 +138,13 @@ const LayerMap = dynamic(
 
 const NO_POINTS: MapPoints = { oid: [], lon: [], lat: [] };
 
+/**
+ * Утгын товчны түлхүүр ({@link LayerSet.pickBar}) — тоон талбар (нийлүүлсэн
+ * давхаргын `он`, SmallInteger) ч бичвэр болно; `categoryKey` зөвхөн бичвэр уншдаг.
+ */
+const barKey = (raw: unknown): string =>
+  typeof raw === "number" && Number.isFinite(raw) ? String(raw) : categoryKey(raw);
+
 export function PortalLayersDashboard({
   set,
   presentation,
@@ -193,6 +202,7 @@ function LayersBoard({
   mapTools?: React.ReactNode;
 }) {
   const environment = presentation === "environment";
+  const eco = set.key === "unelgee-eco";
   const [showCharts, setShowCharts] = React.useState(true);
   /** Давхарга бүрийн тодорхойлолт — эхэнд бүгдийг НЭГ удаа уншина */
   const [infos, setInfos] = React.useState<Record<string, LayerInfo>>({});
@@ -789,7 +799,9 @@ function LayersBoard({
           });
         });
       };
-      fetchLayerFeatures(info, ac.signal, place)
+      // The eco picker can switch layers before geometry arrives. Only cache
+      // complete layers here so switching back never leaves a blank map.
+      fetchLayerFeatures(info, ac.signal, eco ? undefined : place)
         .then(place)
         .catch((e: Error) => {
           if (ac.signal.aborted || e.name === "AbortError") return;
@@ -809,7 +821,7 @@ function LayersBoard({
         });
     }
     /* ⚠ ЦЭВЭРЛЭГЭЭ ТАСЛАХГҮЙ — дээрх тайлбарыг үзнэ үү */
-  }, [on, infos, loaded]);
+  }, [on, infos, loaded, eco]);
 
   /* Унтраасан давхаргын татацыг таслана — үр дүн нь хэрэггүй болсон */
   React.useEffect(() => {
@@ -936,7 +948,7 @@ function LayersBoard({
          — мөрийн утгаар шууд шүүнэ */
       const bar = set.pickBar;
       if (bar?.layer === id && !keyBy.has(bar.field))
-        keyBy.set(bar.field, (row) => [categoryKey(row[bar.field])]);
+        keyBy.set(bar.field, (row) => [barKey(row[bar.field])]);
       /* Огнооны мөрийн он, сар — диаграм нь нуугдсан байж болно
          ({@link dateAxes}); байгаа бол диаграмын дүрэм эрх мэдэлтэй */
       for (const a of dateBars[id] ?? []) {
@@ -1245,15 +1257,17 @@ function LayersBoard({
   /* Утгын товчны утгууд — ШҮҮГДЭЭГҮЙ мөрөөс, өсөхөөр ({@link LayerSet.pickBar}) */
   const barValues = React.useMemo(() => {
     const bar = set.pickBar;
-    const rows = bar ? loaded[bar.layer]?.data.rows : undefined;
+    /* Давхарга асаалттай үед л — сонгох жагсаалттай бүрдэлд (эко-
+       инфраструктур) өөр давхарга сонгоход товч гарахгүй */
+    const rows = bar && on.includes(bar.layer) ? loaded[bar.layer]?.data.rows : undefined;
     if (!bar || !rows) return [];
     const seen = new Set<string>();
     for (const row of Object.values(rows)) {
-      const v = categoryKey(row[bar.field]);
+      const v = barKey(row[bar.field]);
       if (v !== "Бүртгэгдээгүй") seen.add(v);
     }
     return [...seen].sort((a, b) => a.localeCompare(b, "mn"));
-  }, [set.pickBar, loaded]);
+  }, [set.pickBar, loaded, on]);
 
   /*
     ОГНООГООР ШҮҮХ МӨР ({@link LayerSet.dateBar}; хэрэглэгч 2026-10-22:
@@ -1440,15 +1454,16 @@ function LayersBoard({
     өнгөтэй давхарга ХӨНДӨГДӨХГҮЙ.
   */
   const toneOf = React.useCallback(
-    (id: string) =>
-      set.plain?.includes(id) && loaded[id]?.info.geometry === "Point"
-        ? FIREFLY.mid
-        : toneOfHue(
-            set.hues[set.layers.indexOf(id) % set.hues.length],
-            set.toneL,
-            set.toneC,
-          ),
-    [set, loaded],
+    (id: string) => {
+      if (eco && ecoColors[id]) return ecoColors[id];
+      if (set.plain?.includes(id) && loaded[id]?.info.geometry === "Point") return FIREFLY.mid;
+      return toneOfHue(
+        set.hues[set.layers.indexOf(id) % set.hues.length],
+        set.toneL,
+        set.toneC,
+      );
+    },
+    [set, loaded, eco],
   );
   const uidBase = React.useCallback(
     (id: string) => set.layers.indexOf(id) * STRIDE,
@@ -1703,13 +1718,15 @@ function LayersBoard({
         const c =
           palette && row
             ? palette.colors.get(palette.keyOf(row)[0] ?? "")
-            : undefined;
+            : eco
+              ? ecoColors[id]
+              : undefined;
         if (c) tinted = true;
         colors.push(c);
       }
     }
     return { at: { oid, lon, lat }, text, colors: tinted ? colors : null };
-  }, [views, uidBase, palettes]);
+  }, [views, uidBase, palettes, eco]);
 
   /*
     ⚠ ШОШГО БИЧИХ ЗҮЙЛ БАЙХГҮЙ ЗУРАГТ ТОВЧ ГАРАХГҮЙ (хэрэглэгч 2026-11-18: "zarim map deer bga shoshgo
@@ -1933,7 +1950,10 @@ function LayersBoard({
         for (const k of keys)
           out.push({
             key: `f:${id}:${field}:${k}`,
-            label: b?.label ?? axis?.label ?? field,
+            label:
+              b?.label ??
+              axis?.label ??
+              (set.pickBar?.layer === id && set.pickBar.field === field ? set.pickBar.label : field),
             value:
               b?.values.find((d) => d.key === k)?.label ??
               (axis && kind === "month" ? `${k}-р сар` : k),
@@ -2535,6 +2555,11 @@ function LayersBoard({
     setFilters((f) => drop(f) as typeof f);
     setSeries((v) => drop(v) as typeof v);
     setPicked(null);
+  }
+
+  function chooseLayer(id: string) {
+    if (!infos[id]) return retry(id);
+    showLayers([...on.filter((x) => mapIds.includes(x)), id]);
   }
 
   function toggle(id: string) {
@@ -5328,7 +5353,7 @@ function LayersBoard({
           setPicked(null);
           setRowPick(null);
           setParcelPick(null);
-          if (on.length < set.layers.length) setOn([...set.layers]);
+          if (!eco && on.length < set.layers.length) setOn([...set.layers]);
         }}
       >
         {views.length === 0 ? (
@@ -5551,7 +5576,7 @@ function LayersBoard({
             })}
         </div>
       ) : null}
-      {set.overview === false || set.layerStats || set.stats ? null : groups &&
+      {eco || set.overview === false || set.layerStats || set.stats ? null : groups &&
         set.overviewSplit ? (
         /* Хоёр бүлгийн тоо, талбай ба нийт талбай — ӨӨР юу ч үгүй
            (хэрэглэгч, 2026-10-06: "… л байхад болно") */
@@ -5762,14 +5787,7 @@ function LayersBoard({
                           className="dataset-panel-choice"
                           aria-pressed={isOn}
                           title={info?.name ?? set.names?.[id] ?? id}
-                          onClick={() =>
-                            !info
-                              ? retry(id)
-                              : showLayers([
-                                  ...on.filter((x) => mapIds.includes(x)),
-                                  id,
-                                ])
-                          }
+                          onClick={() => chooseLayer(id)}
                         >
                           <Glyph
                             size={18}
@@ -5881,6 +5899,23 @@ function LayersBoard({
           ))
         ) : (
           <div className="flex min-h-0 flex-col gap-2">
+            {eco && set.overview !== false && (
+              <EcoHeader
+                items={listIds.map((id) => {
+                  const view = views.find((v) => v.id === id);
+                  return {
+                    id,
+                    name: infos[id]?.name ?? set.names[id] ?? id,
+                    icon: LAYER_ICONS[set.icons?.[id] ?? ""] ?? Shapes,
+                    info: infos[id],
+                    active: on.includes(id),
+                    ids: view?.narrowed ? view.oids : undefined,
+                    error: failed[id],
+                  };
+                })}
+                onSelect={chooseLayer}
+              />
+            )}
             <Card className="relative min-h-[300px] flex-1 overflow-hidden">
               <div className="relative h-full w-full">
                 {/*
@@ -5893,6 +5928,7 @@ function LayersBoard({
               хэвээр, заавар нь дээр нь хөвнө.
             */}
                 <LayerMap
+                  symbolFor={eco ? ecoSymbol : undefined}
                   scale={set.scale}
                   points={points.at.oid.length ? points.at : NO_POINTS}
                   colors={points.colors ?? undefined}
@@ -6156,7 +6192,7 @@ function LayersBoard({
                                 нэрлэсэн болно.
                               */
                                 color:
-                                  hit.info.geometry === "Point"
+                                  hit.info.geometry === "Point" && !eco
                                     ? FIREFLY.mid
                                     : toneOf(id),
                               },
@@ -6300,8 +6336,8 @@ function LayersBoard({
             </Card>
 
             <p className="shrink-0 px-0.5 text-[10.5px] leading-none text-ink-3">
-              Суурь зураг: Esri · Дата: ArcGIS Enterprise · хүрээг ~10 метрээр
-              ерөнхийлсөн
+              Суурь зураг: Esri · Дата: ArcGIS Enterprise
+              {set.fullGeometry ? null : " · хүрээг ~10 метрээр ерөнхийлсөн"}
             </p>
           </div>
         )}

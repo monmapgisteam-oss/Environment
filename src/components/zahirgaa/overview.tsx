@@ -18,9 +18,11 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { CityOutline } from "@/components/ui/city-outline";
 import {
   ArrowUpRight,
   ChevronDown,
+  BriefcaseBusiness,
   UserCog,
   Landmark,
   Network,
@@ -32,7 +34,6 @@ import { Panel, PanelHead } from "@/components/ui/panel";
 import { DEPARTMENTS, SHORT_NAMES, getDepartment } from "@/lib/departments";
 import {
   LEAD_DEPT,
-  ORG_NAME,
   ZAHIRGAA_LAYERS,
   canEditEvents,
   fetchStaff,
@@ -41,8 +42,7 @@ import {
 import { cn, num } from "@/lib/utils";
 import { EventsCalendar } from "./events-calendar";
 import { StaffEditor } from "./staff-editor";
-
-const DEPT = getDepartment("zahirgaa")!;
+import styles from "./overview.module.css";
 
 /* ------------------------------------------------------------------ */
 
@@ -96,19 +96,15 @@ export function ZahirgaaOverview() {
   const [picked, setPicked] = React.useState<string | null>(null);
 
   return (
-    <div
-      className="w-full space-y-4 lg:flex lg:h-[calc(100dvh-var(--head-h)-3rem)] lg:flex-col lg:gap-3 lg:space-y-0 lg:[&>*]:shrink-0"
-      style={{ "--tone": `var(${DEPT.tone})` } as React.CSSProperties}
-    >
+    <div className={styles.overview}>
       <Structure staff={staff} picked={picked} onPick={setPicked} />
 
       {/* ⚠⚠ 1024px-ээс дээш хуудас ЯМАР Ч ДЭЛГЭЦИЙН өндөрт ГҮЙЛГҮҮРГҮЙ багтана
           (хэрэглэгч 2026-10-26: "ymrch delgetsen deer tawisan page scrolldohgui"):
           энэ мөр үлдсэн өндрийг авч доод хязгааргүй агшина; календарийн долоо
           хоногийн мөрүүд түүнийг тэнцүү хуваана, албан тушаалын жагсаалт карт
-          дотроо гүйнэ. Нарийн дэлгэцэд (lg–2xl) календарь илүү өргөн (1fr : 2fr)
-          — нүд нарийсахад арга хэмжээний нэр үг дундуураа тасардаг байв. */}
-      <div className="grid gap-4 lg:min-h-0 lg:flex-1 lg:shrink! lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)] lg:grid-rows-[minmax(0,1fr)] lg:gap-3 2xl:grid-cols-[minmax(0,2fr)_minmax(0,3fr)]">
+          дотроо гүйнэ. */}
+      <div className={styles.details}>
         <PositionsChart staff={staff} picked={picked} onPick={setPicked} onEdit={editable ? () => setEditing(true) : undefined} />
         <EventsCalendar />
       </div>
@@ -142,14 +138,11 @@ function LoadState<T>({ load, className }: { load: Load<T>; className?: string }
 /** Албан хаагчийг бүлэглэх түлхүүр: удирдлага · бүртгэлийн slug · эх бичиглэл */
 const groupOf = (s: Staff) => (s.lead ? LEAD_DEPT : (s.slug ?? (s.dept || "Бүртгэгдээгүй")));
 
-type Group = { key: string; label: string; icon: LucideIcon; color: string; value: number };
-
-/** Бүлгийн нэр, тэмдэг, өнгө — хэлтсийнх нь бүртгэлээс, бусад нь ЗУХ-ийн өнгөөр */
-function groupMeta(key: string): Omit<Group, "value"> {
+function groupMeta(key: string) {
   const d = getDepartment(key);
-  if (d) return { key, label: d.name, icon: d.icon, color: `var(${d.tone})` };
+  if (d) return { label: d.name, icon: d.icon };
   const lead = key === LEAD_DEPT;
-  return { key, label: lead ? "Газрын удирдлага" : key, icon: lead ? Landmark : Users, color: "var(--tone)" };
+  return { label: lead ? "Газрын удирдлага" : key, icon: lead ? Landmark : Users };
 }
 
 /* ------------------------- албан тушаалаар ------------------------ */
@@ -235,15 +228,16 @@ function PositionsChart({
   const Icon = meta?.icon ?? Users;
 
   return (
-    <Panel className="flex h-full flex-col">
+    <Panel className={styles.positions}>
       <PanelHead
-        title="Албан хаагчид, албан тушаалаар"
+        className={styles.heading}
+        title={<><BriefcaseBusiness aria-hidden size={17} />Албан хаагчид, албан тушаалаар</>}
         action={
           onEdit ? (
             <button
               type="button"
               onClick={onEdit}
-              className="inline-flex items-center gap-1 rounded-xs bg-(--tone) px-2 py-1 text-[11.5px] font-medium text-paper hover:opacity-90"
+              className={styles.action}
             >
               <UserCog size={13} /> Албан хаагч бүртгэх
             </button>
@@ -252,12 +246,12 @@ function PositionsChart({
       />
       {staff.state === "ready" ? (
         <div className="relative flex-1">
-          <div className="flex flex-col pb-2 lg:absolute lg:inset-0">
-            <div className="flex items-center gap-2 border-b border-line px-4 py-2">
-              <Icon size={15} strokeWidth={1.6} className="shrink-0 text-(--tone)" />
-              <span className="min-w-0 flex-1 truncate text-[12px] font-medium text-ink">{meta ? meta.label : "Бүх хэлтэс"}</span>
-              <span className="num shrink-0 text-[11px] text-ink-3">
-                {num(people)} албан хаагч · {num(rows.length)} албан тушаал
+          <div className="flex flex-col lg:absolute lg:inset-0">
+            <div className={styles.scope}>
+              <Icon size={15} strokeWidth={1.7} aria-hidden />
+              <span className={styles.scopeName} title={meta?.label}>{meta ? meta.label : "Бүх хэлтэс"}</span>
+              <span className={cn("num", styles.totals)}>
+                <b>{num(people)}</b> албан хаагч · <b>{num(rows.length)}</b> албан тушаал
               </span>
               {picked ? (
                 <button
@@ -272,9 +266,9 @@ function PositionsChart({
             {rows.length ? null : (
               <div className="px-4 py-6 text-center text-[12px] text-ink-3">Албан хаагч бүртгэгдээгүй байна</div>
             )}
-            <ul ref={listRef} className="max-h-[460px] min-h-0 flex-1 divide-y divide-line overflow-y-auto px-4 lg:max-h-none">
+            <ul ref={listRef} className={styles.list}>
               {shown.map((r, i) => (
-                <li key={r.name} data-row className="grid grid-cols-[22px_minmax(0,1fr)_minmax(60px,110px)_30px] items-center gap-3 py-1.5">
+                <li key={r.name} data-row className={styles.row}>
                   <span className="num text-[11px] text-ink-3">{String(i + 1).padStart(2, "0")}</span>
                   <span className="flex min-w-0 items-baseline gap-2">
                     <span className="min-w-0 truncate text-[12.5px] leading-snug text-ink" title={r.name}>
@@ -282,15 +276,15 @@ function PositionsChart({
                     </span>
                     {picked ? null : (
                       <span
-                        className="num ml-auto max-w-[40%] shrink-0 truncate text-[10.5px] text-ink-3"
+                        className={cn("num", styles.deptTag)}
                         title={r.depts.map(([g, v]) => `${groupMeta(g).label} — ${v}`).join(" · ")}
                       >
                         {r.depts.map(([g, v]) => `${shortOf(g)}${r.depts.length > 1 ? ` ${v}` : ""}`).join(" · ")}
                       </span>
                     )}
                   </span>
-                  <span className="h-[5px] rounded-xs bg-paper-3">
-                    <span className="block h-full rounded-xs bg-(--tone)" style={{ width: `${(r.n / max) * 100}%`, opacity: 0.85 }} />
+                  <span className={styles.track} aria-hidden>
+                    <span style={{ width: `${(r.n / max) * 100}%` }} />
                   </span>
                   <span className="num text-right text-[13px] font-semibold text-ink">{num(r.n)}</span>
                 </li>
@@ -301,7 +295,7 @@ function PositionsChart({
                     type="button"
                     aria-expanded={open}
                     onClick={() => setOpen((v) => !v)}
-                    className="flex w-full items-center gap-2 py-1.5 text-left text-[12px] text-ink-2 hover:text-ink"
+                    className={styles.fold}
                   >
                     <ChevronDown size={14} className={cn("shrink-0 transition-transform", open && "rotate-180")} />
                     {open
@@ -338,8 +332,8 @@ const shortOf = (g: string) => SHORT_NAMES[g] ?? g;
  * тэдгээр нь ижил асуултад (байгууллага хэр том, хэрхэн бүтэцтэй) хариулдаг
  * тул ҮНДЭСНИЙ зангилааны мөрөнд суув.
  *
- * Хэлтсийн карт: дээд ирмэг нь хэлтсийн өнгө, тэмдэг · товч нэр, бүтэн
- * нэр, албан хаагчийн тоо ба нийтэд эзлэх хувийн зурвас. Товшиход хэлтэс
+ * Хэлтсийн карт: тэмдэг, товчлол, албан хаагчийн тоо ба нийтэд эзлэх
+ * хувийн зурвас. Товшиход хэлтэс
  * СОНГОГДОЖ доорх албан хаагчийн карт шүүгдэнэ (дахин товшиход цуцлагдана);
  * буланд нь хэлтсийн хуудас руу очих холбоос.
  *
@@ -356,136 +350,84 @@ function Structure({ staff, picked, onPick }: { staff: Load<Staff>; picked: stri
     else if (s.slug) counts.set(s.slug, (counts.get(s.slug) ?? 0) + 1);
   }
   const total = rows?.length ?? 0;
-  /* Төлөвийн талбар хүснэгтэд байхгүй үед (одоо) хүлээгдэж буй хэвээр */
+  /* Ажиллаж байгаа эсэх нь тодорхой мөрүүдээр харьцуулна. */
   const known = rows?.filter((s) => s.active !== null) ?? [];
   const active = known.filter((s) => s.active).length;
   const n = DEPARTMENTS.length;
-  const loading = staff.state === "loading" ? "…" : null;
+  const unavailable = staff.state === "loading" ? "…" : "—";
 
   return (
-    <Panel className="flex flex-col">
-      <PanelHead title="Байгууллагын бүтэц" />
-      <div className="flex flex-col items-center px-4 pt-3 pb-3.5">
-        {/* ---- үндэс: газар ба нэгтгэсэн үзүүлэлтүүд ---- */}
-        <div className="tinted flex w-full max-w-[880px] flex-wrap items-stretch gap-x-5 gap-y-3 rounded-xs border border-(--tone)/40 px-4 py-3">
-          <div className="flex min-w-[240px] flex-1 items-center gap-3">
-            <span className="flex size-10 shrink-0 items-center justify-center rounded-xs border border-(--tone)/40 bg-paper-2">
-              <Landmark size={20} strokeWidth={1.5} className="text-(--tone)" />
-            </span>
-            <div className="min-w-0">
-              <div className="display text-[15px] leading-tight text-ink">{ORG_NAME}</div>
-              <div className="num mt-1 text-[11.5px] text-ink-3">
-                Удирдлага{lead ? ` · ${num(lead)} албан хаагч` : ""}
-              </div>
-            </div>
+    <Panel className={styles.structure}>
+      <div className={styles.root}>
+        <div className={styles.org}>
+          <span><Landmark size={23} strokeWidth={1.6} aria-hidden /></span>
+          <div>
+            <p>Тойм</p>
+            <h2>Байгууллагын бүтэц</h2>
           </div>
-          <dl className="flex flex-wrap items-stretch divide-x divide-line">
-            <RootStat icon={Users} label="Нийт албан хаагч">
-              {staff.state === "error" ? <span className="text-[11.5px] text-clay">Уншигдсангүй</span> : (loading ?? num(total))}
-            </RootStat>
-            <RootStat icon={Network} label="Хэлтэс">
-              {num(n)}
-            </RootStat>
-            <RootStat icon={UserCheck} label="Одоо ажиллаж байгаа">
-              {known.length ? (
-                <>
-                  {num(active)}
-                  <span className="text-[13px] text-ink-3"> / {num(known.length)}</span>
-                </>
-              ) : (
-                <span className="hatch inline-block rounded-xs border border-dashed border-line-2 px-2 py-0.5 text-[11px] font-normal text-ink-3">
-                  Мэдээлэл хүлээгдэж байна
-                </span>
-              )}
-            </RootStat>
-          </dl>
         </div>
-        <span aria-hidden className="h-3 w-px bg-line-2" />
-
-        {/* ---- хэлтсүүд ---- */}
-        <div className="relative w-full">
-          <span
-            aria-hidden
-            className="absolute top-0 hidden h-px bg-line-2 lg:block"
-            style={{ left: `calc(100% / ${2 * n})`, right: `calc(100% / ${2 * n})` }}
-          />
-          <ul
-            className="grid grid-cols-2 gap-2 sm:grid-cols-4 lg:grid-cols-[repeat(var(--n),minmax(0,1fr))]"
-            style={{ "--n": n } as React.CSSProperties}
-          >
-            {DEPARTMENTS.map((d) => {
-              const c = counts.get(d.slug) ?? 0;
-              const share = total ? (c / total) * 100 : 0;
-              const on = picked === d.slug;
-              const dim = picked !== null && !on;
-              return (
-                <li key={d.slug} className="relative lg:pt-3" style={{ "--d": `var(${d.tone})` } as React.CSSProperties}>
-                  <span aria-hidden className="absolute top-0 left-1/2 hidden h-3 w-px bg-line-2 lg:block" />
-                  <div
-                    className={cn(
-                      "group relative flex h-full flex-col overflow-hidden rounded-xs border bg-paper transition-[background-color,border-color,opacity]",
-                      on ? "border-(--d) bg-paper-hi" : "border-line hover:border-line-2 hover:bg-paper-hi",
-                      dim && "opacity-55 hover:opacity-100",
-                    )}
-                  >
-                    <span aria-hidden className="h-[3px] bg-(--d)" />
-                    <button
-                      type="button"
-                      aria-pressed={on}
-                      onClick={() => onPick(on ? null : d.slug)}
-                      title={d.name}
-                      className="flex flex-1 flex-col gap-2 px-2.5 pt-2.5 pb-3 text-left"
-                    >
-                      <span className="flex items-center gap-2">
-                        <span
-                          className="flex size-7 shrink-0 items-center justify-center rounded-xs"
-                          style={{ background: "color-mix(in oklab, var(--d) 16%, transparent)" }}
-                        >
-                          <d.icon size={15} strokeWidth={1.7} className="text-(--d)" />
-                        </span>
-                        <span className="text-[10.5px] font-semibold tracking-wide text-ink-3">{SHORT_NAMES[d.slug]}</span>
-                      </span>
-                      <span className="line-clamp-2 min-h-[30px] text-[11.5px] leading-[15px] text-ink lg:[@media(max-height:900px)]:hidden">{d.name}</span>
-                      <span className="mt-auto">
-                        <span className="flex min-w-0 items-baseline gap-1">
-                          <span className="num text-[20px] leading-none font-semibold text-ink">{loading ?? num(c)}</span>
-                          <span className="truncate text-[10.5px] text-ink-3">албан хаагч</span>
-                        </span>
-                        <span className="mt-1.5 flex items-center gap-2">
-                          <span className="block h-[3px] flex-1 rounded-xs bg-paper-3">
-                            <span className="block h-full rounded-xs bg-(--d)" style={{ width: `${share}%` }} />
-                          </span>
-                          {total ? <span className="num shrink-0 text-[10.5px] leading-none text-ink-3">{Math.round(share)}%</span> : null}
-                        </span>
-                      </span>
-                    </button>
-                    <Link
-                      href={`/departments/${d.slug}`}
-                      aria-label={`${d.name} — хэлтсийн хуудас`}
-                      title="Хэлтсийн хуудас"
-                      className="absolute top-2 right-1.5 rounded-xs p-1 text-ink-3 opacity-0 transition-opacity group-hover:opacity-100 hover:bg-paper-3 hover:text-ink focus-visible:opacity-100"
-                    >
-                      <ArrowUpRight size={13} />
-                    </Link>
-                  </div>
-                </li>
-              );
-            })}
-          </ul>
-        </div>
+        <CityOutline className={styles.skyline} />
+        <dl className={styles.stats}>
+          <RootStat icon={Users} label="Нийт албан хаагч">{rows ? num(total) : unavailable}</RootStat>
+          <RootStat icon={Network} label="Хэлтэс">{num(n)}</RootStat>
+          <RootStat icon={UserCog} label="Удирдлага">{rows ? num(lead) : unavailable}</RootStat>
+          <RootStat icon={UserCheck} label="Одоо ажиллаж байгаа">
+            {known.length ? <>{num(active)}<small> / {num(known.length)}</small></> : unavailable}
+          </RootStat>
+        </dl>
       </div>
+      <ul className={styles.branches} style={{ "--n": n } as React.CSSProperties}>
+        {DEPARTMENTS.map((d) => {
+          const count = counts.get(d.slug) ?? 0;
+          const share = total ? (count / total) * 100 : 0;
+          const on = picked === d.slug;
+          return (
+            <li key={d.slug}>
+              <button
+                className={styles.department}
+                type="button"
+                aria-pressed={on}
+                aria-label={rows ? `${d.name}, ${num(count)} албан хаагч` : d.name}
+                onClick={() => onPick(on ? null : d.slug)}
+                title={d.name}
+              >
+                <span className={styles.code}>
+                  <span><d.icon size={22} strokeWidth={1.7} aria-hidden /></span>
+                  {SHORT_NAMES[d.slug]}
+                </span>
+                <span className={styles.amount}>
+                  <b className="num">{rows ? num(count) : unavailable}</b>
+                  <span>албан хаагч</span>
+                  {total ? <small className="num">{Math.round(share)}%</small> : null}
+                </span>
+                <span className={styles.shareTrack} aria-hidden>
+                  <span style={{ width: `${share}%` }} />
+                </span>
+              </button>
+              <Link
+                className={styles.link}
+                href={`/departments/${d.slug}`}
+                aria-label={`${d.name} — хэлтсийн хуудас`}
+                title="Хэлтсийн хуудас"
+              >
+                <ArrowUpRight size={14} />
+              </Link>
+            </li>
+          );
+        })}
+      </ul>
     </Panel>
   );
 }
 
 function RootStat({ icon: Icon, label, children }: { icon: LucideIcon; label: string; children: React.ReactNode }) {
   return (
-    <div className="flex min-w-[120px] flex-col justify-center gap-1 px-4 first:pl-0 last:pr-0">
-      <dt className="flex items-center gap-1.5 text-[10px] tracking-wide text-ink-3 uppercase">
-        <Icon size={13} strokeWidth={1.6} className="text-(--tone)" />
-        {label}
-      </dt>
-      <dd className="num text-[20px] leading-none font-semibold text-ink">{children}</dd>
+    <div>
+      <dt>{label}</dt>
+      <dd className="num">
+        <Icon size={18} strokeWidth={1.7} aria-hidden />
+        <span>{children}</span>
+      </dd>
     </div>
   );
 }

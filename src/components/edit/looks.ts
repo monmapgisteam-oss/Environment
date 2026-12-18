@@ -14,9 +14,9 @@ import type * as React from "react";
 import type { MapOverlay, WellsMap } from "@/components/wells/map";
 import { categoryHex, DATA_COLOR, FIREFLY, oklchHex } from "@/components/wells/colors";
 import { zoomForScale } from "@/components/wells/map";
-import { ASSESSMENT_SERVICES } from "@/lib/assessment";
+import { ASSESSMENT_SERVICE } from "@/lib/assessment";
 import { BOMT_SERVICE, classifyPlanting, PLANTING } from "@/lib/bomt";
-import { chemicalService } from "@/lib/chemicals";
+import { CHEMICAL_SERVICE } from "@/lib/chemicals";
 import { DAMAGED_SERVICE } from "@/lib/damaged";
 import { WASTE as LANDFILL } from "@/lib/hyanalt-layers";
 import { LICENSES_SERVICE } from "@/lib/licenses";
@@ -39,7 +39,7 @@ import { speciesPhoto } from "@/lib/species-photos";
 import { STICKERS_SERVICE } from "@/lib/stickers";
 import { fetchUbDistricts, fetchUbKhoroos } from "@/lib/ub-districts";
 import { num } from "@/lib/utils";
-import { fetchReclamation, FUNDING_KEY, FUNDING_STYLES, RECLAMATION_SERVICES } from "@/lib/reclamation";
+import { fetchReclamation, FUNDING_KEY, FUNDING_STYLES, RECLAMATION_SERVICE } from "@/lib/reclamation";
 import { REPAIR_SERVICE } from "@/lib/repair-shops";
 import { NEUTRALIZATION_SERVICE } from "@/lib/neutralization";
 import { PLANNED_SERVICE, riskOf } from "@/lib/planned-inspections";
@@ -192,11 +192,12 @@ const waste = (pin: string): Look => ({
 });
 
 /* ---------------- Нөхөн сэргээлт (orchin/reclamation-dashboard.tsx) ---------------- */
-const reclamation = (funding: "aan" | "tusuw"): Look => ({
+/* Нийлсэн давхарга (2026-12-18) — хоёр санхүүжилт нэг зурагт, тус бүр өөрийн өнгөөр */
+const reclamation: Look = {
   points: () => ({ cluster: false }),
   shapeOpts: { labelZoom: 12, styles: FUNDING_STYLES },
   decor: async () => {
-    const sites = (await fetchReclamation()).filter((x) => x.funding === funding);
+    const sites = await fetchReclamation();
     return {
       labelZoom: 12,
       shapes: sites.flatMap((x) =>
@@ -205,14 +206,14 @@ const reclamation = (funding: "aan" | "tusuw"): Look => ({
               {
                 type: "Feature" as const,
                 geometry: { type: "MultiPolygon" as const, coordinates: x.rings.map((r) => [r]) },
-                properties: { oid: DECOR + x.oid, c: FUNDING_KEY[funding], t: `${x.no} · ${x.year}` },
+                properties: { oid: DECOR + x.oid, c: FUNDING_KEY[x.funding], t: `${x.no} · ${x.year}` },
               },
             ]
           : [],
       ),
     };
   },
-});
+};
 
 /* ---------------- Нүүрс, алтны талбай (orchin/minerals-dashboard.tsx) ---------------- */
 const minerals: Look = {
@@ -657,8 +658,7 @@ const LOOKS: Record<string, Look> = {
       },
     }),
   },
-  [RECLAMATION_SERVICES[0]]: reclamation("aan"),
-  [RECLAMATION_SERVICES[1]]: reclamation("tusuw"),
+  [RECLAMATION_SERVICE]: reclamation,
   [DAMAGED_SERVICE]: {
     fields: ["area_hec"],
     shapeOpts: { edge: "hair", labelZoom: 14 },
@@ -678,13 +678,11 @@ const LOOKS: Record<string, Look> = {
     shape: () => (a) => ({ c: cmcsKind(s(a["тусгай_дугаар"])), t: s(a["тусгай_дугаар"]) || "—" }),
   },
   [MINERALS_SERVICE]: minerals,
-  [chemicalService(2023)]: chemicals,
-  [chemicalService(2024)]: chemicals,
+  [CHEMICAL_SERVICE]: chemicals,
   [REPAIR_SERVICE]: repair,
   [serviceOf(LANDFILL, "аюултай_хог_хаягдал")]: waste(HAZARD_PIN),
   [serviceOf(LANDFILL, "энгийн_хог_хаягдал")]: waste(COMMON_PIN),
-  [ASSESSMENT_SERVICES[0].url]: assessment,
-  [ASSESSMENT_SERVICES[1].url]: assessment,
+  [ASSESSMENT_SERVICE]: assessment,
   [BOMT_SERVICE]: bomt,
   [BEAR_LAYER]: bear,
   [RESCUES_SERVICE]: rescues,

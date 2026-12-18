@@ -31,7 +31,6 @@ import {
   type MapPoints,
 } from "@/components/wells/map";
 import {
-  CHEMICAL_YEARS,
   EXPIRY_STATES,
   RIGHTS,
   RIGHT_LABEL,
@@ -43,7 +42,6 @@ import {
   expiryState,
   fetchChemicals,
   type ChemicalData,
-  type ChemicalYear,
   type ExpiryState,
   type Warehouse,
 } from "@/lib/chemicals";
@@ -105,15 +103,12 @@ const EXPIRED_PIN =
 
 export function ChemicalsDashboard() {
   /*
-    Хоёр жил нь ХОЁР ТУСДАА бүртгэл (гэрчилгээний дугаар давхцахгүй)
-    тул нэмэхгүй, сонгоно. Анхдагч нь 2023: гэрчилгээнүүд нь ихэвчлэн
-    2028 он хүртэл хүчинтэй тул одоо ажиллаж буй агуулахуудын үндсэн
-    хэсэг тэнд байна.
+    Хоёр оны бүртгэл НЭГ давхаргад (`он` талбар) тул ХАМТ татаж, оноор нь шүүнэ (хэрэглэгч 2026-12-18:
+    "2024 2023 data niilj haragdaad duurgeer chartiin deer shine pie chart … onoor shuugeed"). Урьдын
+    "Бүртгэлийн он 2023 · 2024" сэлгэгч ХАСАГДСАН ("ene heseg hereggui … del") — оны сонголт нь
+    «Бүртгэлийн оноор» бөгжийн шүүлт.
   */
-  const [year, setYear] = React.useState<ChemicalYear>(2023);
-  const [cache, setCache] = React.useState<Partial<Record<ChemicalYear, ChemicalData>>>(
-    {},
-  );
+  const [data, setData] = React.useState<ChemicalData | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   /*
@@ -121,6 +116,7 @@ export function ChemicalsDashboard() {
     бүлгээ дагадаг тул хоёулаа зэрэг идэвхтэй байж болно — бүлэг нь
     товьёогийг задалсан хэвээр барьж, хаана байгаагаа алдахаас сэргийлнэ.
   */
+  const [year, setYear] = React.useState<string | null>(null);
   const [group, setGroup] = React.useState<string | null>(null);
   const [substance, setSubstance] = React.useState<string | null>(null);
   const [district, setDistrict] = React.useState<string | null>(null);
@@ -151,19 +147,16 @@ export function ChemicalsDashboard() {
     return d.getFullYear() * 10000 + (d.getMonth() + 1) * 100 + d.getDate();
   });
 
-  const data = cache[year];
-
   /* Дүүргийн хил — цэг аль дүүрэгт буусныг тогтооход ({@link ../../lib/district-check}) */
   const bounds = useUbDistricts();
 
   React.useEffect(() => {
-    if (cache[year]) return;
     const ac = new AbortController();
-    fetchChemicals(year, ac.signal)
-      .then((d) => setCache((c) => ({ ...c, [year]: d })))
+    fetchChemicals(ac.signal)
+      .then(setData)
       .catch((e: Error) => e.name !== "AbortError" && setError(e.message));
     return () => ac.abort();
-  }, [year, cache]);
+  }, []);
 
   const rows = data?.rows;
 
@@ -195,6 +188,7 @@ export function ChemicalsDashboard() {
     !span || !range || (range[0] === span[0] && range[1] === span[1]);
 
   const reset = React.useCallback(() => {
+    setYear(null);
     setGroup(null);
     setSubstance(null);
     setDistrict(null);
@@ -205,18 +199,8 @@ export function ChemicalsDashboard() {
     setPicked(null);
   }, []);
 
-  /* Жил солиход шүүлтүүр цэвэрлэгдэнэ — нэг жилийн бодис, гэрчилгээ
-     нөгөөд нь байхгүй тул хуучин сонголт хоосон дэлгэц үлдээнэ */
-  const pickYear = React.useCallback(
-    (y: ChemicalYear) => {
-      setYear(y);
-      reset();
-    },
-    [reset],
-  );
-
-
   type Dim =
+    | "year"
     | "group"
     | "substance"
     | "district"
@@ -233,6 +217,7 @@ export function ChemicalsDashboard() {
   const keep = React.useCallback(
     (w: Warehouse, ...skip: Dim[]) => {
       const off = (d: Dim) => skip.includes(d);
+      if (!off("year") && year && String(w.year ?? "") !== year) return false;
       if (!off("group") && group && !w.groups.includes(group)) return false;
       if (!off("substance") && substance && !w.substances.includes(substance))
         return false;
@@ -250,7 +235,7 @@ export function ChemicalsDashboard() {
       }
       return true;
     },
-    [group, substance, district, right, storage, status, range, wholeRange, todayKey],
+    [year, group, substance, district, right, storage, status, range, wholeRange, todayKey],
   );
 
   const shown = React.useMemo(() => (rows ?? []).filter((w) => keep(w)), [rows, keep]);
@@ -275,6 +260,7 @@ export function ChemicalsDashboard() {
 
   /** Шүүлтийн тоо — сонголтгүй. Зургийн `visible`, ойртолт үүнийг дагана */
   const filterCount =
+    (year ? 1 : 0) +
     (group ? 1 : 0) +
     (substance ? 1 : 0) +
     (district ? 1 : 0) +
@@ -407,6 +393,19 @@ export function ChemicalsDashboard() {
     return [out(cut).sort((a, b) => b.value - a.value), out(all)] as const;
   }, [rows, keep, has]);
 
+  /* Бүртгэлийн оноор — бөгж, шүүлт. Өөрийн хэмжээсийг алгасна (өөр он руу шилжих боломж үлдэнэ) */
+  const byYear = React.useMemo<Datum[]>(() => {
+    const m = new Map<string, number>();
+    for (const w of rows ?? []) {
+      if (!keep(w, "year") || !has(w)) continue;
+      const k = w.year == null ? "" : String(w.year);
+      m.set(k, (m.get(k) ?? 0) + 1);
+    }
+    return [...m]
+      .map(([key, value]) => ({ key, label: key ? `${key} он` : "Он бүртгэгдээгүй", value }))
+      .sort((a, b) => (a.key || "9999").localeCompare(b.key || "9999"));
+  }, [rows, keep, has]);
+
   const [byStorage, storageMenu] = React.useMemo(() => {
     const all = new Map<string, number>();
     const cut = new Map<string, number>();
@@ -443,7 +442,7 @@ export function ChemicalsDashboard() {
     for (const c of col.children) ro.observe(c);
     if (pieBox.current) ro.observe(pieBox.current);
     return () => ro.disconnect();
-  }, [byStorage, byDistrict, byRight, pieRight, data]);
+  }, [byStorage, byYear, byDistrict, byRight, pieRight, data]);
 
   /* Гэрчилгээ дуусах он. Задраагүй огноог ТУСДАА мөр болгоно — нуувал
      жагсаалтын нийлбэр нийт тоотой таарахгүй нь тайлбаргүй үлдэнэ */
@@ -590,30 +589,6 @@ export function ChemicalsDashboard() {
         title="Химийн бодисын агуулах"
         activeCount={activeCount}
         onReset={reset}
-        leading={
-          /*
-            Жил сонгох. Энэ нь шүүлтүүр БИШ — "юуг харах вэ" гэсэн эх
-            сурвалжийн сонголт тул шүүлтүүрүүдээс тусад нь, гарчгийн
-            хажууд сууна.
-          */
-          <div className="flex items-center gap-1">
-            <span className="text-[11px] text-ink-3">Бүртгэлийн он</span>
-            {CHEMICAL_YEARS.map((y) => (
-              <button
-                key={y}
-                onClick={() => pickYear(y)}
-                className={cn(
-                  "num rounded-xs border px-2 py-1 text-[12px] transition-colors",
-                  y === year
-                    ? "border-data/45 bg-data/12 font-medium text-ink"
-                    : "border-line text-ink-2 hover:border-line-2 hover:text-ink",
-                )}
-              >
-                {y}
-              </button>
-            ))}
-          </div>
-        }
       >
         <FilterMenu
           label="Дүүрэг"
@@ -763,7 +738,6 @@ export function ChemicalsDashboard() {
             {data ? (
               <PointMap
                 credit="Суурь зураг: Esri · Дата: ArcGIS FeatureServer"
-                key={year}
                 points={points}
                 visible={visible}
                 basemap={basemap}
@@ -779,7 +753,7 @@ export function ChemicalsDashboard() {
               <div className="flex h-full items-center justify-center bg-paper-3">
                 <span className="flex items-center gap-2 text-[13px] text-ink-3">
                   <Loader2 size={14} className="animate-spin" />
-                  {year} оны бүртгэл татаж байна…
+                  Бүртгэл татаж байна…
                 </span>
               </div>
             )}
@@ -886,6 +860,17 @@ export function ChemicalsDashboard() {
               {storagePie}
             </div>
           ) : null}
+          <Block title="Бүртгэлийн оноор">
+            <PieChart
+              data={byYear}
+              size={100}
+              selected={year}
+              onSelect={setYear}
+              colorOf={(d) => YEAR_TONES[byYear.findIndex((x) => x.key === d.key)] ?? "var(--ink-3)"}
+              outlined
+              shares={false}
+            />
+          </Block>
           <Block title="Дүүргээр">
             <RowChart
               data={byDistrict}
@@ -927,6 +912,8 @@ export function ChemicalsDashboard() {
 
 /** Хадгалах газрын зориулалтын бөгжний өнгө — ангиллын дарааллаар (нэрлэсэн ангилал, дохионы өнгө биш) */
 const STORAGE_TONES = ["var(--data)", "var(--water)", "var(--moss)", "var(--ink-3)"];
+/** Бүртгэлийн оны бөгжний өнгө — оны дарааллаар */
+const YEAR_TONES = ["var(--water)", "var(--data)", "var(--moss)", "var(--ink-3)"];
 
 /**
  * Бодисын товьёог — хоёр түвшний, хайлттай, бүтэн өндрөөр гүйдэг.

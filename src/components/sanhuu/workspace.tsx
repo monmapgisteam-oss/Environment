@@ -23,12 +23,20 @@ export function SanhuuWorkspace() {
   const { allowsTab } = useAccess();
   const available = TABS.filter((t) => allowsTab(SCOPE, t.id));
   if (!available.length) return <NoAccess />;
+  const menu = (
+    <nav className="sanhuu-menu" aria-label="СААМХ-ийн цэс">
+      {available.map((item) => (
+        <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => pick(item.id)}>
+          <item.icon size={16} aria-hidden />{item.label}
+        </button>
+      ))}
+    </nav>
+  );
   return (
     <div className="sanhuu-workspace">
-      <nav className="sanhuu-menu" aria-label="СААМХ-ийн цэс">
-        {available.map((item) => <button key={item.id} type="button" aria-pressed={tab === item.id} onClick={() => pick(item.id)}><item.icon size={16} aria-hidden />{item.label}</button>)}
-      </nav>
-      <div className="sanhuu-content">{allowsTab(SCOPE, tab) && (tab === "duty-analysis" ? <Analysis /> : <Plan />)}</div>
+      <div className="sanhuu-content">
+        {!allowsTab(SCOPE, tab) ? menu : tab === "duty-analysis" ? <Analysis menu={menu} /> : <Plan menu={menu} />}
+      </div>
     </div>
   );
 }

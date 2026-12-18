@@ -96,6 +96,7 @@ function WellsMapBody({
   colors,
   dots,
   esriFirefly = false,
+  symbolFor,
   alerts,
   pointScale,
   highlight = null,
@@ -197,6 +198,7 @@ function WellsMapBody({
    * гэрэл — хөрсний мониторингийн `grades.firefly: "graded"`-тэй НЭГ зураг.
    */
   esriFirefly?: boolean;
+  symbolFor?: Mode["symbolFor"];
   /**
    * ХАРДЛАГАТАЙ ЦЭГ (хэрэглэгч 2026-11-16, химийн бодисын бүртгэл): `levels[i]` = 0
    * ердийн, k ≥ 1 бол `colors[k - 1]`-ээр; бөөгнөрөл гишүүдийнхээ ХАМГИЙН ӨНДӨР түвшний
@@ -363,7 +365,7 @@ function WellsMapBody({
   const basemapRef = React.useRef(basemap);
 
   /** Эх сурвалж үүсгэх үед л уншигдах тохиргоо */
-  const modeRef = React.useRef<Mode>(modeOf({ cluster, clusterMaxZoom, clusterRadius, clusterLabel, weights, grades, shapes, firefly, colors, dots, esriFirefly, pointScale, labels, values, scale, alerts }));
+  const modeRef = React.useRef<Mode>(modeOf({ cluster, clusterMaxZoom, clusterRadius, clusterLabel, weights, grades, shapes, firefly, colors, dots, esriFirefly, symbolFor, pointScale, labels, values, scale, alerts }));
 
   /* ---------------- Газрын зураг үүсгэх ---------------- */
   React.useEffect(() => {

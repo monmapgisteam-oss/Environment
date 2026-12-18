@@ -7,7 +7,7 @@
  */
 
 import { CALLS_SERVICE } from "@/lib/animal-calls";
-import { ASSESSMENT_SERVICES } from "@/lib/assessment";
+import { ASSESSMENT_SERVICE } from "@/lib/assessment";
 import { DAMAGED_SERVICE } from "@/lib/damaged";
 import { PARCELS_SERVICE } from "@/lib/eco-corridors";
 import { FOREST } from "@/lib/forest-layers";
@@ -15,14 +15,14 @@ import { layerName, serviceOf, type LayerSet } from "@/lib/portal-layers";
 import { NOGOON } from "@/lib/nogoon-layers";
 import { WILDLIFE } from "@/lib/wildlife-layers";
 import { UNELGEE_ALL } from "@/lib/unelgee-layers";
-import { chemicalService } from "@/lib/chemicals";
+import { CHEMICAL_SERVICE } from "@/lib/chemicals";
 import { PLANNED_SERVICE } from "@/lib/planned-inspections";
 import { INSPECTIONS as HYANALT_INSPECTIONS, WASTE as HYANALT_WASTE } from "@/lib/hyanalt-layers";
 import { REPAIR_SERVICE } from "@/lib/repair-shops";
 import { LICENSES_SERVICE } from "@/lib/licenses";
 import { MINERALS_SERVICE } from "@/lib/minerals";
 import { PETITIONS_SERVICE } from "@/lib/petitions";
-import { RECLAMATION_SERVICES } from "@/lib/reclamation";
+import { RECLAMATION_SERVICE } from "@/lib/reclamation";
 import { SOIL_SERVICES } from "@/lib/soil";
 import { CITY_SERVICE, PIT_SERVICE } from "@/lib/toilets";
 import { BOMT_SERVICE } from "@/lib/bomt";
@@ -124,15 +124,9 @@ export const SOURCES: Source[] = [
   },
   {
     slug: "orchin",
-    name: "Нөхөн сэргээлт — аж ахуйн нэгжийн хөрөнгөөр",
+    name: "Нөхөн сэргээлт — аж ахуйн нэгжийн хөрөнгө ба нийслэлийн төсөв",
     kind: "ArcGIS Enterprise FeatureServer",
-    url: RECLAMATION_SERVICES[0],
-  },
-  {
-    slug: "orchin",
-    name: "Нөхөн сэргээлт — нийслэлийн төсвөөр",
-    kind: "ArcGIS Enterprise FeatureServer",
-    url: RECLAMATION_SERVICES[1],
+    url: RECLAMATION_SERVICE,
   },
   {
     slug: "orchin",
@@ -168,15 +162,9 @@ export const SOURCES: Source[] = [
   },
   {
     slug: "hyanalt",
-    name: "Химийн хорт, аюултай бодисын агуулах 2023",
+    name: "Химийн хорт, аюултай бодисын агуулах (2023, 2024)",
     kind: "ArcGIS Enterprise FeatureServer",
-    url: chemicalService(2023),
-  },
-  {
-    slug: "hyanalt",
-    name: "Химийн хорт, аюултай бодисын агуулах 2024",
-    kind: "ArcGIS Enterprise FeatureServer",
-    url: chemicalService(2024),
+    url: CHEMICAL_SERVICE,
   },
   {
     slug: "hyanalt",
@@ -197,15 +185,9 @@ export const SOURCES: Source[] = [
   },
   {
     slug: "unelgee-uur-amisgal",
-    name: "Байгаль орчны ерөнхий үнэлгээ 2025 — нэгж талбар",
+    name: "Байгаль орчны ерөнхий үнэлгээ (2025, 2026) — нэгж талбар",
     kind: "ArcGIS Enterprise FeatureServer",
-    url: ASSESSMENT_SERVICES[0].url,
-  },
-  {
-    slug: "unelgee-uur-amisgal",
-    name: "Байгаль орчны ерөнхий үнэлгээ 2026 — нэгж талбар",
-    kind: "ArcGIS Enterprise FeatureServer",
-    url: ASSESSMENT_SERVICES[1].url,
+    url: ASSESSMENT_SERVICE,
   },
   {
     slug: "unelgee-uur-amisgal",

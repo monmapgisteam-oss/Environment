@@ -33,6 +33,8 @@ export type LayerSet = {
   title?: string;
   /** Үйлчилгээний нэрс — жагсаалтын ДАРААЛАЛ нь өнгөний дараалал мөн */
   layers: readonly string[];
+  /** Урт, талбайг хэмжих үед оройг хасахгүйгээр эх дүрсийг авна. */
+  fullGeometry?: boolean;
   /**
    * ПОРТАЛААС ГАДУУРХ давхаргын БҮТЭН хаяг — `id` → `FeatureServer`.
    *

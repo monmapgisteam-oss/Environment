@@ -68,7 +68,7 @@ import { cn, num } from "@/lib/utils";
   ⚠⚠ АНХНААСАА ЗӨВХӨН ЗУРГААН ДАВХАРГА АСААЛТТАЙ (`DEFAULT_ON`, хэрэглэгч
   2026-11-12, мөн өдөр хоёрыг сольсон): ХБОАХХ — Ашигт малтмалын тусгай зөвшөөрөл ·
   ОХ — 100 метрийн хамгаалалтын зурвас · АУХХ — Хаг · НБАХХ —
-  Намгархаг газар · БОҮУАӨХ — Ерөнхий үнэлгээ 2025 · ХХ — Ландфилл (энгийн ба
+  Намгархаг газар · БОҮУАӨХ — Ерөнхий үнэлгээ (2025, 2026 нийлсэн) · ХХ — Ландфилл (энгийн ба
   аюултай хог хаягдал). Бусад (нүхэн жорлонгийн 145 мянган цэг ч) жагсаалтаас
   асаахад л татагдана.
   ⚠ `zoomAware` хэв (авто засвар — ойртоход тэмдэг, гудамжны зураг) нэг удаа
@@ -82,7 +82,7 @@ import { cn, num } from "@/lib/utils";
   орохгүй. Чимэглэл дүрс (`DECOR`-оос дээш) товшигдохгүй.
 */
 
-const DEFAULT_ON = /X00_TTAMTZ_ashiglalt|O03_buffer_100m|A02_hag_sudalgaa|N08_namgarhag|B01_Parcel_yrunhii_unelgee_2025|хог_хаягдал/;
+const DEFAULT_ON = /X00_TTAMTZ_ashiglalt|O03_buffer_100m|A02_hag_sudalgaa|N08_namgarhag|B01_Yrunhii_unelgee|хог_хаягдал/;
 const isDefaultOn = (url: string) => DEFAULT_ON.test(decodeURIComponent(url));
 /** Хувь хүний мэдээллийн талбар — цонхонд гарахгүй */
 const PRIVATE_FIELD = /utas|phone|тел|регистр|register|reg_?num|mail|identity|мэдээлэгч/i;

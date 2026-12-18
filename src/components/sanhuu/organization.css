@@ -239,6 +239,13 @@
 .org-path button:hover:not(:disabled) { background: var(--paper-hi); color: var(--ink); }
 .org-path button:disabled { color: var(--tone); cursor: default; }
 .org-path-sep { flex-shrink: 0; color: var(--ink-3); opacity: .6; }
+@media (max-width: 960px) {
+  .org-toolbar { gap: 8px; }
+  .org-toolbar .org-title { order: -1; }
+  .org-toolbar .plan-diagram-toggle { order: -1; margin-left: auto; }
+  .org-toolbar .org-path { flex-basis: 100%; }
+  .org-toolbar .org-path button { max-width: 100%; overflow-wrap: anywhere; }
+}
 /* Гүнзгийрэх боломжтойг зангилаа өөрөө хэлнэ */
 .org-node-kids { color: var(--ink-2); }
 .org-node-heading:hover .org-node-kids { color: var(--ink); }

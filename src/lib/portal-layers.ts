@@ -108,7 +108,8 @@ function whereOf(set: LayerSet, id: string): string {
 /** Кэшийн түлхүүр — нөхцөлтэй давхарга өөрийн түлхүүртэй */
 function layerKey(set: LayerSet, id: string): string {
   const w = set.where?.[id];
-  return w ? `${serviceOf(set, id)}?${w}` : serviceOf(set, id);
+  const key = w ? `${serviceOf(set, id)}?${w}` : serviceOf(set, id);
+  return set.fullGeometry ? `full:${key}` : key;
 }
 
 async function loadLayerInfo(
@@ -631,8 +632,10 @@ async function loadLayerShapes(info: LayerInfo): Promise<GeoJSON.Feature[]> {
   let lost = 0;
   for (const f of await pagesOf(info, {
     outFields: oid,
-    maxAllowableOffset: String(OFFSET),
-    geometryPrecision: "5",
+    ...(info.set.fullGeometry ? {} : {
+      maxAllowableOffset: String(OFFSET),
+      geometryPrecision: "5",
+    }),
   })) {
     const uid = Number(f.properties?.[oid] ?? f.id);
     if (!Number.isFinite(uid) || !f.geometry) continue;
@@ -839,12 +842,18 @@ async function loadUnionInfo(
   return info;
 }
 
+/** Зураг, хэмжилтэд нэг хүсэлт хуваалцана. Идэвхгүй давхаргын атрибутыг татахгүй. */
+export function fetchLayerGeometry(info: LayerInfo, signal?: AbortSignal) {
+  const key = `${layerKey(info.set, info.id)}/${info.layerId}`;
+  return abortable(memo(shapesCache, key, () => loadLayerShapes(info)), signal);
+}
+
 /** Нэг давхаргын атрибут, геометр — хоёр үе шат тус тусдаа кэштэй */
 function stagesOf(info: LayerInfo) {
   const key = `${layerKey(info.set, info.id)}/${info.layerId}`;
   return {
     rows: memo(rowsCache, key, () => loadLayerRows(info)),
-    shapes: memo(shapesCache, key, () => loadLayerShapes(info)),
+    shapes: fetchLayerGeometry(info),
   };
 }
 

@@ -20,7 +20,7 @@
 import { BEAR_LAYER } from "@/lib/bears";
 import { BIOTECH_SERVICE } from "@/lib/biotech";
 import { BOMT_SERVICE } from "@/lib/bomt";
-import { chemicalService } from "@/lib/chemicals";
+import { CHEMICAL_SERVICE } from "@/lib/chemicals";
 import { DAMAGED_SERVICE } from "@/lib/damaged";
 import { ECO_SERVICE } from "@/lib/eco-corridors";
 import { FLORA } from "@/lib/flora";
@@ -38,13 +38,13 @@ import { POLES_SERVICE } from "@/lib/poles";
 import { needsToken } from "@/lib/portal";
 import { oklchHex } from "@/components/wells/colors";
 import { layerName, layerService, serviceOf, type LayerSet } from "@/lib/portal-layers";
-import { RECLAMATION_SERVICES } from "@/lib/reclamation";
+import { RECLAMATION_SERVICE } from "@/lib/reclamation";
 import { REPAIR_SERVICE } from "@/lib/repair-shops";
 import { RESCUES_SERVICE } from "@/lib/rescues";
 import { SOIL_SERVICES } from "@/lib/soil";
 import { STICKERS_SERVICE } from "@/lib/stickers";
 import { CITY_SERVICE, PIT_SERVICE } from "@/lib/toilets";
-import { ASSESSMENT_SERVICES } from "@/lib/assessment";
+import { ASSESSMENT_SERVICE } from "@/lib/assessment";
 import { ECO, FLOOD, GAS, GREEN, WASTE } from "@/lib/unelgee-layers";
 import { WILDLIFE_SOLO } from "@/lib/wildlife-layers";
 
@@ -101,10 +101,7 @@ const TARGETS: Record<string, (tab: string) => EditTarget[]> = {
       : tab === "landfill"
         ? fromSet(LANDFILL)
         : tab === "chemicals"
-          ? [
-              { title: "Химийн бодисын агуулах, 2023", url: chemicalService(2023) },
-              { title: "Химийн бодисын агуулах, 2024", url: chemicalService(2024) },
-            ]
+          ? one("Химийн бодисын агуулах", CHEMICAL_SERVICE)
           : tab === "planned"
             ? one("Төлөвлөгөөт мэдээлэл", PLANNED_SERVICE)
             : [],
@@ -136,10 +133,7 @@ const TARGETS: Record<string, (tab: string) => EditTarget[]> = {
               },
             ]
           : tab === "reclamation"
-            ? [
-                { title: "Нөхөн сэргээлт — аж ахуйн нэгжийн хөрөнгө", url: RECLAMATION_SERVICES[0] },
-                { title: "Нөхөн сэргээлт — нийслэлийн төсөв", url: RECLAMATION_SERVICES[1] },
-              ]
+            ? one("Нөхөн сэргээлт", RECLAMATION_SERVICE)
             : tab === "damaged"
               ? one("Эвдэрсэн газар", DAMAGED_SERVICE)
               : tab === "petitions"
@@ -189,7 +183,7 @@ const TARGETS: Record<string, (tab: string) => EditTarget[]> = {
 
   "unelgee-uur-amisgal": (tab) =>
     tab === "unelgee"
-      ? ASSESSMENT_SERVICES.map((s) => ({ title: `Ерөнхий үнэлгээ, ${s.year}`, url: s.url }))
+      ? one("Ерөнхий үнэлгээ", ASSESSMENT_SERVICE)
       : tab === "bomt"
         ? one("Менежментийн төлөвлөгөө", BOMT_SERVICE)
         : tab === "flood"

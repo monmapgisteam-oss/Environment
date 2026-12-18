@@ -21,6 +21,7 @@ import {
   type Unit,
 } from "@/lib/sanhuu";
 import { cn, num } from "@/lib/utils";
+import { PlanOverview } from "./plan-overview";
 
 /* --------------------------------------------------------------------------
    Ажлын төлөвлөгөөний биелэлт
@@ -34,11 +35,8 @@ import { cn, num } from "@/lib/utils";
    биш, тоолж хуваарилах бүртгэл ч биш — БАЙГУУЛЛАГЫН БҮТЭЦ ба түүн
    дэх хүмүүсийн гүйцэтгэл.
 
-   Тиймээс хуудас нь ДЭЭРЭЭС ДООШ гурван давхаргаар уншигдана:
-     1. Бүтэц — хэлтсийг мөчир салаагаар нь ЗУРСАН орг-схем,
-     2. Албан хаагч — сонгосон мөчрийн хүмүүс, тус бүр хэмжигчтэй,
-     3. Гүйцэтгэх ажил — сонгосон хүний ажлууд.
-   Дээд давхарга нь доод давхаргынхаа хамрах хүрээг тодорхойлно.
+   Анх ажлын жагсаалт харагдана. Бүтцийн диаграммаас нэгж сонгоод
+   жагсаалт руу буцахад сонгосон нэгжийн ажлууд хэвээр үлдэнэ.
 
    ХОЛБООС ШУГАМЫГ SVG-ГҮЙ зурав: эцэг зангилаанаас доош 1px унжаа,
    хүүхдүүдийн дээгүүр хэвтээ төмөр, тус бүрээс доош унжаа. Гурвуулаа
@@ -64,11 +62,13 @@ function bandOf(gap: number | null) {
   return GAP_BANDS.find((b) => gap <= b.hi) ?? GAP_BANDS[2];
 }
 
-export function SanhuuDashboard() {
+export function SanhuuDashboard({ menu }: { menu: React.ReactNode }) {
   const [data, setData] = React.useState<PlanData | null>(null);
   const [error, setError] = React.useState<string | null>(null);
 
   const [unit, setUnit] = React.useState("heltes");
+  const [showDiagram, setShowDiagram] = React.useState(false);
+  const [employee, setEmployee] = React.useState<string | null>(null);
   const [person, setPerson] = React.useState<string | null>(null);
   /*
     ⚠⚠ АЛБАН ХААГЧИЙН НЭР ТОВЧООР ГАРНА (хэрэглэгчийн хүсэлт,
@@ -138,9 +138,10 @@ export function SanhuuDashboard() {
   }, [tasks, data, today]);
 
   /** Сонгосон нэгж, хүний ажлууд — төлөв, тэглэлтийн шүүлтээс ӨМНӨ */
+  const assignee = showDiagram ? person : employee;
   const pool = React.useMemo(
-    () => (person ? scope.filter((t) => t.staff === person) : scope),
-    [scope, person],
+    () => (assignee ? scope.filter((t) => t.staff === assignee) : scope),
+    [scope, assignee],
   );
 
   const statusTabs = React.useMemo(() => {
@@ -227,7 +228,7 @@ export function SanhuuDashboard() {
     const el = bodyRef.current;
     if (!el || breakdown) return;
     el.scrollTo({ left: (el.scrollWidth - el.clientWidth) / 2, top: 0 });
-  }, [focus, breakdown, loaded]);
+  }, [focus, breakdown, loaded, showDiagram, person]);
 
   /*
     ⚠⚠ МОДНЫ ТОМРУУЛАЛТ (хэрэглэгч 2026-10-26: "албан хаагчийн ард
@@ -237,7 +238,7 @@ export function SanhuuDashboard() {
     ⚠ Зөвхөн бүтэн модонд — задаргааны нарийн баганад хамаарахгүй.
     ⚠ Солих үед харагдаж буй ТӨВ байрандаа үлдэнэ (`zoomAnchor`).
   */
-  const [zoom, setZoom] = React.useState(1);
+  const [zoom, setZoom] = React.useState(ZOOM_DEFAULT);
   const zoomAnchor = React.useRef<{ x: number; y: number } | null>(null);
   const changeZoom = React.useCallback((next: number) => {
     const el = bodyRef.current;
@@ -258,6 +259,7 @@ export function SanhuuDashboard() {
   }, [zoom]);
 
   const resetTaskView = React.useCallback(() => {
+    setEmployee(null);
     setRecordFilter("all");
     setStatus(null);
     setQuery("");
@@ -330,6 +332,7 @@ export function SanhuuDashboard() {
   if (error) {
     return (
       <Shell>
+        {menu}
         <div className="px-4 py-10 text-center">
           <p className="text-[14px] font-medium">
             Төлөвлөгөөний биелэлтийг татаж чадсангүй
@@ -343,6 +346,7 @@ export function SanhuuDashboard() {
   if (!data) {
     return (
       <Shell>
+        {menu}
         <div className="flex items-center justify-center gap-2 px-4 py-10 text-[13px] text-ink-3">
           <Loader2 size={14} className="animate-spin" />
           Төлөвлөгөөний биелэлт татаж байна…
@@ -353,46 +357,93 @@ export function SanhuuDashboard() {
 
   const unitLabel = units.find((u) => u.id === unit)?.label ?? "";
   const scopedPeople = [...new Set(pool.map((t) => t.staff))];
-  const showTaskStaff = !person && scopedPeople.length > 1;
+  const showTaskStaff = !assignee && (scopedPeople.length > 1 || !showDiagram);
   const taskNote = person ?? (scopedPeople.length === 1 ? `${unitLabel} · ${scopedPeople[0]}` : unitLabel);
 
 
   /** Задаргаа нээгдсэн эсэх — зүүн талд том карт, баруун талд ажлууд */
   const deep = breakdown;
 
-  /*
-    Ажлын жагсаалт ХОЁР газар гарна: албан хаагчийн хуудсанд бүтэн
-    өргөнөөр, мөчрийн харагдацад том картын БАРУУН талд. Нэг JSX —
-    хоёр газар хуулбарлавал шүүлтүүр, самбар хоёр эрт орой зөрнө.
-  */
+  const diagramToggle = (
+    <label className="plan-diagram-toggle">
+      <input
+        type="checkbox"
+        checked={showDiagram}
+        onChange={(e) => {
+          setShowDiagram(e.target.checked);
+          setDetail(null);
+          setBreakdown(false);
+          setFocus(rootId);
+        }}
+      />
+      Бүтцийн диаграмм
+    </label>
+  );
+  const hasUnitFilter = !showDiagram && unit !== rootId;
+  const chooseUnit = (id: string) => {
+    resetTaskView();
+    setUnit(id);
+  };
+  const taskSearch = (
+    <label className="task-search">
+      <Search size={14} aria-hidden />
+      <input type="search" aria-label="Ажил хайх" placeholder="Ажил, ажилтан хайх…" value={query}
+        onChange={(e) => setQuery(e.target.value)} />
+    </label>
+  );
   const taskSection = (
     <section className="task-panel" aria-label="Гүйцэтгэх ажлууд">
       <header className="task-toolbar">
         <div className="task-heading">
-          <h2>Гүйцэтгэх ажил <span className="task-count num">{num(pool.length)}</span></h2>
-          <p>{taskNote}</p>
+          <h2>{!showDiagram && <ClipboardList size={17} aria-hidden />}Гүйцэтгэх ажил <span className="task-count num">{num(pool.length)}</span></h2>
+          {showDiagram && <p>{taskNote}</p>}
         </div>
-        <label className="task-search">
-          <Search size={14} aria-hidden />
-          <input type="search" aria-label="Ажил хайх" placeholder="Ажил, ажилтан хайх…" value={query} onChange={(e) => setQuery(e.target.value)} />
-        </label>
+        {showDiagram ? taskSearch : diagramToggle}
       </header>
       <div className="task-filters">
-        <div className="task-record-filters" role="group" aria-label="Гүйцэтгэлийн бүртгэлээр шүүх">
+        {!showDiagram && taskSearch}
+        {!showDiagram && (
+          <label className="task-deadline-filter">
+            <select aria-label="Нэгжээр шүүх" value={unit} onChange={(e) => chooseUnit(e.target.value)}>
+              <option value={rootId}>Бүх нэгж</option>
+              {units.filter((u) => u.id !== rootId).map((u) => (
+                <option key={u.id} value={u.id}>{u.label} · {num(tree.get(u.id)?.tasks.length ?? 0)}</option>
+              ))}
+            </select>
+          </label>
+        )}
+        {showDiagram ? <div className="task-record-filters" role="group" aria-label="Гүйцэтгэлийн бүртгэлээр шүүх">
           <button type="button" aria-pressed={activeRecord === "all"} onClick={() => setRecordFilter("all")}>Бүгд <span className="num">{num(pool.length)}</span></button>
           {zeroCount > 0 && <button type="button" aria-pressed={activeRecord === "zero"} onClick={() => setRecordFilter("zero")}>0% <span className="num">{num(zeroCount)}</span></button>}
           {missingCount > 0 && <button type="button" aria-pressed={activeRecord === "missing"} onClick={() => setRecordFilter("missing")}>Мэдээлэлгүй <span className="num">{num(missingCount)}</span></button>}
-        </div>
+        </div> : (
+          <label className="task-deadline-filter">
+            <select aria-label="Гүйцэтгэлийн бүртгэлээр шүүх" value={activeRecord}
+              onChange={(e) => setRecordFilter(e.target.value as typeof recordFilter)}>
+              <option value="all">Бүх гүйцэтгэл</option>
+              <option value="zero">0% · {num(zeroCount)}</option>
+              <option value="missing">Мэдээлэлгүй · {num(missingCount)}</option>
+            </select>
+          </label>
+        )}
         <label className="task-deadline-filter">
-          <CalendarDays size={13} aria-hidden />
+          {showDiagram && <CalendarDays size={13} aria-hidden />}
           <select aria-label="Хугацааны төлөвөөр шүүх" value={activeStatus ?? ""} onChange={(e) => setStatus(e.target.value ? e.target.value as DeadlineState : null)}>
             <option value="">Бүх хугацаа</option>
             {statusTabs.map((x) => <option key={x.id} value={x.id}>{x.label} · {num(x.n)}</option>)}
           </select>
         </label>
-        {(activeRecord !== "all" || activeStatus || query) && <button type="button" className="task-clear" onClick={() => { setRecordFilter("all"); setStatus(null); setQuery(""); }}>Шүүлт цэвэрлэх <X size={12} aria-hidden /></button>}
+        {(hasUnitFilter || (!showDiagram && employee) || activeRecord !== "all" || activeStatus || query) && (
+          <button type="button" className="task-clear" aria-label="Шүүлт цэвэрлэх" title="Шүүлт цэвэрлэх" onClick={() => {
+            resetTaskView();
+            if (hasUnitFilter) setUnit(rootId);
+          }}>{showDiagram && "Шүүлт цэвэрлэх"}<X size={14} aria-hidden /></button>
+        )}
       </div>
-    {list.length === 0 ? (
+    {!showDiagram ? (
+      <PlanTaskPages key={JSON.stringify([unit, employee, query, activeStatus, activeRecord])}
+        tasks={list} today={today} showStaff={showTaskStaff} detail={detail} onOpen={setDetail} />
+    ) : list.length === 0 ? (
       <Empty text="Тохирох ажил олдсонгүй" />
     ) : (
       <>
@@ -412,13 +463,13 @@ export function SanhuuDashboard() {
       </>
     )}
 
-      <footer className="task-footer" aria-live="polite"><span><b className="num">{num(list.length)}</b> / {num(pool.length)} ажил</span><span>Мөр сонгож дэлгэрэнгүйг харна</span></footer>
+      {showDiagram && <footer className="task-footer" aria-live="polite"><span><b className="num">{num(list.length)}</b> / {num(pool.length)} ажил</span><span>Мөр сонгож дэлгэрэнгүйг харна</span></footer>}
     </section>
   );
 
 
   return (
-    <Shell>
+    <Shell overview={!showDiagram}>
       {/*
         ⚠⚠ ХОЁР ХУУДАС ЭЭЛЖЛЭНЭ (хэрэглэгчийн шийдвэр, 2026-09-21).
         Албан хаагч сонгогдсон үед МОД БҮХЭЛДЭЭ солигдож, тухайн хүний
@@ -427,8 +478,15 @@ export function SanhuuDashboard() {
         нэг дэлгэцэнд нийлүүлэхэд жагсаалт нь модны сүүл мэт болж,
         хүний үзүүлэлт хаана ч гардаггүй байв.
       */}
-      {person && people.get(person) ? (
+      {!showDiagram ? (
+        <PlanOverview menu={menu} data={data} tree={tree} rootId={rootId} unit={unit} today={today}
+          employee={employee} onUnit={chooseUnit}
+          onEmployee={(name) => { resetTaskView(); setEmployee(name); }}>
+          {taskSection}
+        </PlanOverview>
+      ) : person && people.get(person) ? (
         <PersonPage
+          menu={menu}
           stat={people.get(person)!}
           today={today}
           units={units}
@@ -443,6 +501,7 @@ export function SanhuuDashboard() {
         {/* ---- 1. БҮТЭЦ, ХҮМҮҮС ---- */}
         <section className="organization" aria-label="Байгууллагын бүтэц">
           <header className="org-toolbar">
+            {menu}
             <div className="org-title"><Network size={17} aria-hidden /><h2>Байгууллагын бүтэц</h2></div>
             <OrgPath units={units} focus={focus} open={breakdown} onPick={goTo} />
             {/* ⚠ Нэрийг нуухад СОНГОЛТ нь ч цуцлагдана — эс тэгвээс
@@ -464,10 +523,11 @@ export function SanhuuDashboard() {
             </button>
             <div className="org-zoom" role="group" aria-label="Модны томруулалт">
               <button type="button" disabled={breakdown || zoom <= ZOOM_MIN} onClick={() => changeZoom(zoom - ZOOM_STEP)} aria-label="Жижигрүүлэх" title="Жижигрүүлэх"><ZoomOut size={13} aria-hidden /></button>
-              <button type="button" className="num" disabled={breakdown || zoom === 1} onClick={() => changeZoom(1)} title="Анхны хэмжээ">{Math.round(zoom * 100)}%</button>
+              <button type="button" className="num" disabled={breakdown || zoom === ZOOM_DEFAULT} onClick={() => changeZoom(ZOOM_DEFAULT)} title="Анхны хэмжээ">{Math.round(zoom * 100)}%</button>
               <button type="button" disabled={breakdown || zoom >= ZOOM_MAX} onClick={() => changeZoom(zoom + ZOOM_STEP)} aria-label="Томруулах" title="Томруулах"><ZoomIn size={13} aria-hidden /></button>
             </div>
             <button type="button" className="org-reset" disabled={unit === rootId && person == null && focus === rootId && !breakdown} onClick={() => goTo(rootId)} aria-label="Бүх бүтэц" title="Бүх бүтэц"><RotateCcw size={13} aria-hidden /></button>
+            {diagramToggle}
           </header>
           {/* ⚠ Хэмжигчийн тайлбар ("Хэрэгжилт | Хугацааны явц") ХАСАГДСАН
             (хэрэглэгчийн шийдвэр, 2026-09-22). Карт бүр "12% хэрэгжилт ·
@@ -507,14 +567,6 @@ export function SanhuuDashboard() {
         </>
       )}
 
-      {/*
-        ⚠⚠ АЖЛЫН ЖАГСААЛТ ЗӨВХӨН АЛБАН ХААГЧИЙН ХУУДСАНД (хэрэглэгчийн
-        шийдвэр, 2026-09-21: "ажлын модны доор байгаа тэр хэсгийг
-        delete"). Модны доор бүх хэлтсийн 130 мөр жагсаж, модыг
-        дэлгэцээс түлхдэг байв — мод нь БҮТЦИЙН асуулт тул хариултаа
-        өөрийнхөө карт дээр (ажлын тоо, хэрэгжилт) аль хэдийн хэлдэг.
-        ⚠ Ажил руу очих зам: мод → албан хаагч → түүний хуудас.
-      */}
       {detailTask ? (
         <TaskDrawer
           task={detailTask}
@@ -548,6 +600,7 @@ export function SanhuuDashboard() {
    -------------------------------------------------------------------------- */
 
 function PersonPage({
+  menu,
   stat,
   today,
   units,
@@ -556,6 +609,7 @@ function PersonPage({
   onUnit,
   children,
 }: {
+  menu: React.ReactNode;
   stat: PersonStat;
   today: number;
   units: Unit[];
@@ -578,6 +632,7 @@ function PersonPage({
   return (
     <section className="person-page" aria-label="Албан хаагчийн хуудас">
       <header className="person-head">
+        {menu}
         <button type="button" className="org-reset" onClick={onBack}>
           <ChevronLeft size={12} aria-hidden />
           Байгууллагын бүтэц
@@ -684,13 +739,13 @@ function dots(iso: string): string {
 
 /* -------------------------------------------------------------------------- */
 
-function Shell({ children }: { children: React.ReactNode }) {
+function Shell({ children, overview }: { children: React.ReactNode; overview?: boolean }) {
   /* ⚠ ГАДНА ГҮЙЛГҮҮРГҮЙ (хэрэглэгчийн хүсэлт, 2026-09-22: "энд байгаа
      scroll-ыг устгаад дотор нь оруул"). Бүрхүүл өндрөө барьж хөдлөхгүй;
      толгой, зам заагч үргэлж харагдаж, зөвхөн модны бие ба ажлын
      жагсаалт тус тусдаа гүйнэ (`.org-body`, `.org-tasks`). */
   return (
-    <div className="flex h-full min-h-0 flex-col overflow-hidden rounded-xs border border-line bg-paper-2">
+    <div className={cn("flex h-full min-h-0 flex-col", !overview && "overflow-hidden rounded-xs border border-line bg-paper-2")}>
       {children}
     </div>
   );
@@ -753,6 +808,7 @@ type PersonStat = {
    Эс тэгвээс дэлгэц хоосон болж, хэрэглэгч замаа алдана.
    -------------------------------------------------------------------------- */
 
+const ZOOM_DEFAULT = 0.6;
 const ZOOM_MIN = 0.5;
 const ZOOM_MAX = 1.5;
 const ZOOM_STEP = 0.1;
@@ -1255,6 +1311,60 @@ function Bullet({
    бүтнээр нь дэлгэрэнгүйд гаргана.
    -------------------------------------------------------------------------- */
 
+function PlanTaskPages({ tasks, today, showStaff, detail, onOpen }: {
+  tasks: Task[];
+  today: number;
+  showStaff: boolean;
+  detail: number | null;
+  onOpen: (no: number | null) => void;
+}) {
+  const listRef = React.useRef<HTMLOListElement>(null);
+  const [size, setSize] = React.useState(7);
+  const [page, setPage] = React.useState(0);
+  const empty = tasks.length === 0;
+  React.useLayoutEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const observer = new ResizeObserver(([entry]) => {
+      const { height, width } = entry.contentRect;
+      const rowHeight = width <= 600 ? 94 : showStaff ? 46 : 40;
+      setSize(Math.max(1, Math.floor(height / rowHeight)));
+    });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, [empty, showStaff]);
+  if (empty) return <Empty text="Тохирох ажил олдсонгүй" />;
+  const lastPage = Math.ceil(tasks.length / size) - 1;
+  const current = Math.min(page, lastPage);
+  const start = current * size;
+  const end = Math.min(start + size, tasks.length);
+  const turn = (next: number) => {
+    onOpen(null);
+    setPage(next);
+  };
+  return (
+    <>
+      <TaskHead showStaff={showStaff} />
+      <ol className="task-list" ref={listRef} start={start + 1}
+        style={{ gridTemplateRows: `repeat(${size}, minmax(0, 1fr))` }}>
+        {tasks.slice(start, end).map((task) => (
+          <TaskRow key={task.no} task={task} today={today} showStaff={showStaff} open={detail === task.no}
+            onOpen={() => onOpen(detail === task.no ? null : task.no)} />
+        ))}
+      </ol>
+      <footer className="task-footer">
+        <button type="button" disabled={!current} aria-label="Өмнөх хуудас" onClick={() => turn(current - 1)}>
+          <ChevronLeft size={15} />
+        </button>
+        <span className="num" aria-live="polite">{num(start + 1)}–{num(end)} / {num(tasks.length)}</span>
+        <button type="button" disabled={current === lastPage} aria-label="Дараах хуудас" onClick={() => turn(current + 1)}>
+          <ChevronRight size={15} />
+        </button>
+      </footer>
+    </>
+  );
+}
+
 function TaskHead({ showStaff }: { showStaff: boolean }) {
   return (
     <div className="task-grid task-columns" aria-hidden="true">
@@ -1298,7 +1408,7 @@ function TaskRow({ task, today, showStaff, open, onOpen }: {
         data-task-no={task.no} className={cn("task-grid task-row", open && "is-open")}>
         <span className="task-number num">{task.no}</span>
         <span className="task-title-cell">
-          <span className="task-name">{task.text}</span>
+          <span className="task-name" title={task.text}>{task.text}</span>
           {showStaff && <span className="task-assignee"><UserRound size={11} aria-hidden />{task.staff}</span>}
         </span>
         <span className="task-progress-cell">

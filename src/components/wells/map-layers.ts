@@ -186,6 +186,8 @@ When(n >= 10000, Text(Round(n / 1000)) + "k", n >= 1000, Text(Round(n / 1000, 1)
 
 /** `WellsMap`-ийн пропоос зургийн ГОРИМ — эх сурвалж үүсгэх үед л уншигдана */
 export type ModeInput = {
+  /** Optional thematic symbols keyed by the same colour as the legend. */
+  symbolFor?: (family: Family, color: string, highlighted: boolean) => object | undefined;
   cluster?: boolean;
   clusterMaxZoom?: number;
   clusterRadius?: number;
@@ -217,6 +219,7 @@ export type ModeInput = {
 };
 
 export function modeOf({
+  symbolFor,
   cluster = true,
   clusterMaxZoom = 15,
   clusterRadius = 48,
@@ -235,6 +238,7 @@ export function modeOf({
   alerts,
 }: ModeInput): Mode {
   return {
+    symbolFor,
     cluster,
     clusterMaxZoom,
     clusterRadius,
@@ -722,6 +726,7 @@ export function overlayFamily(o: MapOverlay): Family {
    ========================================================================== */
 
 export type Mode = {
+  symbolFor?: ModeInput["symbolFor"];
   cluster: boolean;
   clusterMaxZoom: number;
   clusterRadius: number;

@@ -1,9 +1,8 @@
 /**
  * Байгаль орчны ЕРӨНХИЙ ҮНЭЛГЭЭ — нэгж талбарын түвшинд.
  *
- * 254 нэгж талбар, бүгд **2026 онд** шийдвэрлэгдсэн (1–7 сар). Тиймээс
- * энэ бүртгэлд жилийн цуваа БАЙХГҮЙ — хугацааны тэнхлэг нь сар.
- * Шинэ жилийн дата нэмэгдвэл `monthLabel`-ийн оронд жил+сар болгоно.
+ * 559 нэгж талбар: 2025 онд 305, 2026 онд 254 (2026-12-18). Хугацааны
+ * тэнхлэг нь он+сар (`period`).
  *
  * Бүх талбар Улаанбаатарт: `soum` талбарт дүүргийн нэр **дагаваргүй**
  * бичигдсэн ("Сонгинохайрхан", "Хан-Уул") — эвдэрсэн газрын давхаргатай
@@ -24,46 +23,21 @@ import { HOSTING } from "@/lib/portal";
 
 
 /* --------------------------------------------------------------------------
-   ХОЁР ЖИЛ, ХОЁР ДАВХАРГА
+   НЭГ ДАВХАРГА, ХОЁР ОН (2026-12-18-ноос)
 
-   Хэлтэс жил тутам ТУСДАА давхарга үүсгэдэг. Бүтэц нь бараг ижил:
-   2025-д `Дүүрэг` талбар нэмэгдсэн, 2026-д `rank`, `p_rank`, `code`
-   орсон боловч бид эдгээрийн алийг нь ч уншдаггүй. Уншдаг арван таван
-   талбар хоёуланд нь БАЙГАА тул нэг хүсэлтийн жагсаалт хоёуланд
-   тохирно.
-
-   Жил бүр ТУСДАА ТАБТАЙ: бүртгэл нь жилийн эцэст хаагдаж, дараагийн
-   он шинээр эхэлдэг тул хоёр оныг нэг дэлгэцэнд нийлүүлэх нь
-   хэрэглэгчийн ажлын хэвшилтэй таарахгүй. Самбар нь НЭГ бөгөөд
-   аль жилийг татахыг пропоор хүлээж авна.
-
-   ⚠ `OBJECTID` нь давхарга бүрд 1-ЭЭС ЭХЭЛДЭГ. Тусдаа таб дээр
-   мөргөлдөхгүй ч дугаарыг давхаргын индексээр нэрийн орон зайд оруулав
-   ({@link uid}): газрын зураг сонгосон талбайг `feature-state`-ээр
-   тодруулдаг тул `id` нь давхарга солигдоход тодорхой байх ёстой.
+   Хэлтэс жил тутам ТУСДАА давхарга үүсгэдэг байсан (2025 — `…_2025/22`,
+   2026 — `…_2026/21`). Хэрэглэгчийн шийдвэрээр ("busadiig ni yg ene
+   argachlalaar hii" — химийн агуулахын аргачлал) хоёуланг НЭГ давхаргад
+   нийлүүлж, `он` (SmallInteger — бүртгэлийн он) талбар нэмэв:
+   `B01_Yrunhii_unelgee` (item ddfb9204…, эзэмшигч `nbog_bouuaoh`).
+   Хоёр эх давхаргын талбарын нийлбэр; 2026-ийн `нэгж_талбарын_дугаар`
+   (Double) нь String. Хуучин хоёр давхарга НӨӨЦ болж үлдсэн — бүү засаарай.
+   Самбар хоёр оныг ХАМТ харуулж, оноор бөгжөөс шүүнэ.
    -------------------------------------------------------------------------- */
 
-/* ⚠ Давхаргын дугаар 0 БИШ: шинэ портал дээр бүх үйлчилгээ нэг
-   дараалалтай нийтлэгдсэн (2025 нь 22, 2026 нь 21) */
-export const ASSESSMENT_SERVICES = [
-  { year: 2025, url: `${HOSTING}/Hosted/B01_Parcel_yrunhii_unelgee_2025/FeatureServer/22` },
-  { year: 2026, url: `${HOSTING}/Hosted/B01_Parcel_yrunhii_unelgee_2026/FeatureServer/21` },
-] as const;
-
-export type AssessmentYear = (typeof ASSESSMENT_SERVICES)[number]["year"];
-
-/** Сонгож болох онууд — өсөх дарааллаар */
-export const ASSESSMENT_YEARS = ASSESSMENT_SERVICES.map(
-  (s) => s.year,
-) as readonly AssessmentYear[];
-
-/**
- * Давхарга хоорондын мөргөлдөөнгүй дугаар.
- *
- * Сая нь давхаргын дугаар, үлдсэн нь эх сурвалжийн `OBJECTID`. Нэг
- * давхаргад сая гаруй бичлэг байхгүй тул хилийг давахгүй.
- */
-const uid = (layer: number, oid: number) => layer * 1_000_000 + oid;
+export const ASSESSMENT_SERVICE = `${HOSTING}/Hosted/B01_Yrunhii_unelgee/FeatureServer/0`;
+/** Бүртгэлийн он — эх давхаргын он (шийдвэрлэсэн онтой ихэнхдээ ижил) */
+export const ASSESSMENT_YEAR_FIELD = "он";
 
 export type Assessment = {
   oid: number;
@@ -77,6 +51,8 @@ export type Assessment = {
   code: string;
   /** Шийдвэрлэсэн огноо, эх бичвэрээр — "2026.05.25" */
   decidedRaw: string;
+  /** Бүртгэлийн он — нийлүүлсэн давхаргын `он` (2025 · 2026) */
+  regYear: number | null;
   year: number | null;
   month: number | null;
   /** Үйл ажиллагааны чиглэл — ЭХ бичвэр, бүтнээрээ */
@@ -225,25 +201,20 @@ const int = (v: unknown) => {
   return Number.isFinite(n) && n > 0 ? n : null;
 };
 
-/** Нэг оны бүртгэлийг татна */
-export async function fetchAssessments(
-  year: AssessmentYear,
-  signal?: AbortSignal,
-): Promise<AssessmentData> {
-  const layer = ASSESSMENT_SERVICES.findIndex((svc) => svc.year === year);
-  const svc = ASSESSMENT_SERVICES[layer];
-  if (!svc) throw new Error(`${year} оны ерөнхий үнэлгээний давхарга бүртгэгдээгүй`);
-  const { rows, features } = await fetchLayer(svc.url, layer, signal);
+/** Бүх оны бүртгэлийг татна */
+export async function fetchAssessments(signal?: AbortSignal): Promise<AssessmentData> {
+  const { rows, features } = await fetchLayer(ASSESSMENT_SERVICE, signal);
   return { rows, shapes: { type: "FeatureCollection", features } };
 }
 
-async function fetchLayer(service: string, layer: number, signal?: AbortSignal) {
+async function fetchLayer(service: string, signal?: AbortSignal) {
   const url =
     `${service}/query?` +
     new URLSearchParams({
       where: "1=1",
       outFields: [
         "objectid",
+        ASSESSMENT_YEAR_FIELD,
         "аанб_нэрс",
         "хүсэлтийн_дугаар",
         "үнэлгээний_дугаар",
@@ -274,7 +245,7 @@ async function fetchLayer(service: string, layer: number, signal?: AbortSignal) 
 
   for (const f of json.features ?? []) {
     const p = f.properties;
-    const oid = uid(layer, Number(p.objectid));
+    const oid = Number(p.objectid);
     const year = int(p["шийдвэрлэсэн_он"]);
     const month = int(p["шийдвэрлэсэн_сар"]);
     const applicant = str(p["аанб_нэрс"]);
@@ -288,6 +259,7 @@ async function fetchLayer(service: string, layer: number, signal?: AbortSignal) 
       request: str(p["хүсэлтийн_дугаар"]),
       code: str(p["үнэлгээний_дугаар"]),
       decidedRaw: str(p["шийдвэрлэсэн_он_сар_өдөр"]),
+      regYear: int(p[ASSESSMENT_YEAR_FIELD]),
       year,
       month,
       period:

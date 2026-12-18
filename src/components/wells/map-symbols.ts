@@ -307,6 +307,8 @@ function styledPoly(st: { fill: string; fillAlpha?: number; line: string; dash?:
 }
 
 export function polySymbol(m: Mode, color: string, lit: boolean) {
+  const custom = m.symbolFor?.("polygon", color, lit);
+  if (custom) return custom;
   const st = m.shapeStyles[color];
   if (st) return styledPoly(st, lit);
   if (m.shapeHollow.includes(color)) {
@@ -357,6 +359,8 @@ export const ARROW = {
 };
 
 export function lineSymbol(m: Mode, color: string, lit: boolean) {
+  const custom = m.symbolFor?.("polyline", color, lit);
+  if (custom) return custom;
   const s = strokes(m, lit);
   const layers: any[] = [];
   if (m.shapeFlow) layers.push(ARROW);
@@ -438,7 +442,7 @@ export function pointRenderer(m: Mode, colors: string[]) {
     type: "unique-value",
     field: "c",
     defaultSymbol: sym(null),
-    uniqueValueInfos: colors.map((c) => ({ value: c, symbol: sym(c) })),
+    uniqueValueInfos: colors.map((c) => ({ value: c, symbol: m.symbolFor?.("point", c, false) ?? sym(c) })),
     visualVariables: [size],
   };
 }

@@ -28,20 +28,23 @@ import { HOSTING } from "@/lib/portal";
 
 export type FundingId = "aan" | "tusuw";
 
-/** Эх сурвалжийн хуудсанд бүртгэхэд */
-export const RECLAMATION_SERVICES = [
-  `${HOSTING}/Hosted/X07_Nuhun_sergeelt_aan_hurungu/FeatureServer/6`,
-  `${HOSTING}/Hosted/X07_Nuhun_sergeelt_niisleliin_tusuw/FeatureServer/5`,
-];
+/*
+  НЭГ ДАВХАРГА (2026-12-18-ноос). Хоёр эх давхарга (`…_aan_hurungu/6`,
+  `…_niisleliin_tusuw/5`) нь `X07_Nuhun_sergeelt`-д нийлсэн (item 8df94eda…,
+  эзэмшигч `nbog_hboahh`); санхүүжилтийг `санхүүжилт` талбар ялгана —
+  "ААН хөрөнгө" (12 цэг) · "Нийслэлийн төсөв" (181). Булангийн цэгийн
+  дараалал эх давхаргын `objectid`-ын дарааллаар хадгалагдсан. Хуучин хоёр
+  давхарга НӨӨЦ болж үлдсэн — бүү засаарай.
+*/
+export const RECLAMATION_SERVICE = `${HOSTING}/Hosted/X07_Nuhun_sergeelt/FeatureServer/0`;
+export const FUNDING_FIELD = "санхүүжилт";
 
 export const FUNDING = [
-  /* ⚠ `index` нь 0 БИШ: шинэ портал дээр бүх үйлчилгээ нэг дараалалтай
-     нийтлэгдсэн тул давхарга бүр өөрийн дугаартай */
   /* ⚠ "ААН" товчлол ХЭВЭЭР (хэрэглэгчийн шийдвэр, 2026-09-17: "ААН
      хөрөнгөөр болго") — "товчлол задална" дүрмийн зориудын үл хамаарах
      зүйл: баганын толгойд бүтэн нэр багтахгүй. */
-  { id: "aan" as const, label: "ААН хөрөнгөөр", layer: "X07_Nuhun_sergeelt_aan_hurungu", index: 6 },
-  { id: "tusuw" as const, label: "Нийслэлийн төсвөөр", layer: "X07_Nuhun_sergeelt_niisleliin_tusuw", index: 5 },
+  { id: "aan" as const, label: "ААН хөрөнгөөр", value: "ААН хөрөнгө" },
+  { id: "tusuw" as const, label: "Нийслэлийн төсвөөр", value: "Нийслэлийн төсөв" },
 ];
 
 /**
@@ -168,9 +171,10 @@ function splitPlace(raw: string) {
   return { district: m[1].trim(), khoroo: `${Number(m[2])}-р хороо` };
 }
 
-async function fetchOne(f: (typeof FUNDING)[number], base: number): Promise<ReclamationSite[]> {
+/** Нийлсэн давхаргыг НЭГ удаа татна */
+async function fetchAll(): Promise<{ attributes: Row; geometry?: { x: number; y: number } }[]> {
   const url =
-    `${HOSTING}/Hosted/${f.layer}/FeatureServer/${f.index}/query?` +
+    `${RECLAMATION_SERVICE}/query?` +
     new URLSearchParams({
       where: "1=1",
       outFields: "*",
@@ -185,10 +189,18 @@ async function fetchOne(f: (typeof FUNDING)[number], base: number): Promise<Recl
 
   const json = await arcgisJson<{
     features?: { attributes: Row; geometry?: { x: number; y: number } }[];
-  }>(url, f.label);
+  }>(url, "Нөхөн сэргээлт");
+  return json.features ?? [];
+}
 
+function sitesOf(
+  f: (typeof FUNDING)[number],
+  features: { attributes: Row; geometry?: { x: number; y: number } }[],
+  base: number,
+): ReclamationSite[] {
   const groups = new Map<string, { row: Row; pts: [number, number][] }>();
-  for (const feat of json.features ?? []) {
+  for (const feat of features) {
+    if (str(feat.attributes[FUNDING_FIELD]).trim() !== f.value) continue;
     const g = feat.geometry;
     if (!g || !Number.isFinite(g.x) || !Number.isFinite(g.y)) continue;
     const a = feat.attributes;
@@ -360,9 +372,8 @@ function buildRings(pts: [number, number][]): [number, number][][] {
 }
 
 export async function fetchReclamation(): Promise<ReclamationSite[]> {
-  const [aan, tusuw] = await Promise.all([
-    fetchOne(FUNDING[0], 0),
-    fetchOne(FUNDING[1], 1000),
-  ]);
+  const features = await fetchAll();
+  const aan = sitesOf(FUNDING[0], features, 0);
+  const tusuw = sitesOf(FUNDING[1], features, 1000);
   return [...aan, ...tusuw].sort((a, b) => b.year - a.year || b.ha - a.ha);
 }
